@@ -33,7 +33,6 @@
   $: canRun = !busy && path !== "" && (tab === "shred" || password !== "");
 
   onMount(() => {
-    // false = trigger on any drop in window, true = only on target with --wails-drop-target
     OnFileDrop((x, y, paths) => {
       if (paths && paths.length > 0) {
         path = paths[0];
@@ -100,13 +99,14 @@
   </nav>
 
   <section>
-    <div class="drop" on:click={pickFile}>
+    <!-- Div ki jagah Button use kiya hai taake warning na aaye -->
+    <button type="button" class="drop" on:click={pickFile}>
       {#if path}
         {path}
       {:else}
         Drop or click
       {/if}
-    </div>
+    </button>
 
     {#if tab !== "unlock"}
       <div class="row">
@@ -166,6 +166,7 @@
     padding: 8px 10px;
     cursor: pointer;
     font-size: 13px;
+    font-family: inherit;
   }
 
   button:hover { border-color: #3b82f6; }
@@ -182,23 +183,24 @@
 
   section { display: flex; flex-direction: column; gap: 10px; }
 
-  .drop {
+  /* Button ke default styles ko reset kar ke dropzone banaya hai */
+  button.drop {
+    background: transparent;
     border: 1px dashed #39404a;
     border-radius: 12px;
     padding: 18px 12px;
     text-align: center;
     color: #9aa4b2;
-    cursor: pointer;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: 13px;
-    --wails-drop-target: drop; /* Wails native drop target detection */
+    width: 100%;
+    --wails-drop-target: drop;
     transition: border-color 0.2s, background 0.2s;
   }
 
-  /* Wails automatically adds this class when dragging over the target */
-  .drop:global(.wails-drop-target-active) {
+  button.drop:global(.wails-drop-target-active) {
     border-color: #3b82f6;
     background: #1a1e24;
     color: #ffffff;
