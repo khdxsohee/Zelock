@@ -1,14 +1,13 @@
 <script lang="ts">
-  import { onMount } from "svelte";
-  import { OnFileDrop } from "../wailsjs/runtime/runtime"; 
-  import {
-    Lock,
-    Unlock,
-    Shred,
-    SelectFile,
-    SelectFolder,
-    SelectZelock,
-  } from "../wailsjs/go/main/App";
+import { OnFileDrop } from "../wailsjs/runtime/runtime";
+import {
+  Lock,
+  Unlock,
+  Shred,
+  SelectFile,
+  SelectFolder,
+  SelectZelock,
+} from "../wailsjs/go/main/App";
 
   let tab: "lock" | "unlock" | "shred" = "lock";
   let path = "";
@@ -29,7 +28,8 @@
   }
 
   $: strength = score(password);
-  $: strengthLabel = strength <= 1 ? "Weak" : strength <= 3 ? "Good" : "Unbreakable";
+  $: strengthLabel =
+    strength <= 1 ? "Weak" : strength <= 3 ? "Good" : "Unbreakable";
   $: canRun = !busy && path !== "" && (tab === "shred" || password !== "");
 
   onMount(() => {
@@ -93,13 +93,18 @@
 
 <main>
   <nav>
-    <button class:active={tab === "lock"} on:click={() => (tab = "lock")}>Lock</button>
-    <button class:active={tab === "unlock"} on:click={() => (tab = "unlock")}>Unlock</button>
-    <button class:active={tab === "shred"} on:click={() => (tab = "shred")}>Shred</button>
+    <button class:active={tab === "lock"} on:click={() => (tab = "lock")}>
+      Lock
+    </button>
+    <button class:active={tab === "unlock"} on:click={() => (tab = "unlock")}>
+      Unlock
+    </button>
+    <button class:active={tab === "shred"} on:click={() => (tab = "shred")}>
+      Shred
+    </button>
   </nav>
 
   <section>
-    <!-- Div ki jagah Button use kiya hai taake warning na aaye -->
     <button type="button" class="drop" on:click={pickFile}>
       {#if path}
         {path}
@@ -142,9 +147,6 @@
 </main>
 
 <style>
-  :global(*, *::before, *::after) { box-sizing: border-box; }
-  :global(body) { margin: 0; }
-
   main {
     height: 100vh;
     display: flex;
@@ -156,7 +158,10 @@
     font-family: "Segoe UI", system-ui, sans-serif;
   }
 
-  nav { display: flex; gap: 8px; }
+  nav {
+    display: flex;
+    gap: 8px;
+  }
 
   button {
     background: #1a1e24;
@@ -169,8 +174,14 @@
     font-family: inherit;
   }
 
-  button:hover { border-color: #3b82f6; }
-  button.active { border-color: #3b82f6; color: #ffffff; }
+  button:hover {
+    border-color: #3b82f6;
+  }
+
+  button.active {
+    border-color: #3b82f6;
+    color: #ffffff;
+  }
 
   button.primary {
     background: #2563eb;
@@ -179,11 +190,17 @@
     width: 100%;
   }
 
-  button.primary:disabled { opacity: 0.45; cursor: default; }
+  button.primary:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
 
-  section { display: flex; flex-direction: column; gap: 10px; }
+  section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
 
-  /* Button ke default styles ko reset kar ke dropzone banaya hai */
   button.drop {
     background: transparent;
     border: 1px dashed #39404a;
@@ -206,7 +223,10 @@
     color: #ffffff;
   }
 
-  .row { display: flex; gap: 8px; }
+  .row {
+    display: flex;
+    gap: 8px;
+  }
 
   input {
     width: 100%;
@@ -219,7 +239,9 @@
     font-size: 13px;
   }
 
-  input:focus { border-color: #3b82f6; }
+  input:focus {
+    border-color: #3b82f6;
+  }
 
   .meter {
     height: 4px;
@@ -234,6 +256,15 @@
     transition: width 0.15s;
   }
 
-  .small { font-size: 12px; color: #8b93a1; }
-  .status { font-size: 12px; color: #9aa4b2; min-height: 16px; overflow-wrap: anywhere; }
+  .small {
+    font-size: 12px;
+    color: #8b93a1;
+  }
+
+  .status {
+    font-size: 12px;
+    color: #9aa4b2;
+    min-height: 16px;
+    overflow-wrap: anywhere;
+  }
 </style>

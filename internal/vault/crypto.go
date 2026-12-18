@@ -15,17 +15,17 @@ const (
 	magic      = "ZELK"
 	version    = byte(1)
 	headerSize = 46
-	chunkSize  = uint32(1 << 20) // 1 MiB
+	chunkSize  = uint32(1 << 20)
 )
 
 type argonParams struct {
-	Memory  uint32 // KiB
+	Memory  uint32
 	Time    uint32
 	Threads uint8
 }
 
 var defaultParams = argonParams{
-	Memory:  64 * 1024, // 64 MiB
+	Memory:  64 * 1024,
 	Time:    3,
 	Threads: 4,
 }

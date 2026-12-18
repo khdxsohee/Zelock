@@ -26,7 +26,7 @@ func main() {
 		},
 		DragAndDrop: &options.DragAndDrop{
 			EnableFileDrop:     true,
-			DisableWebViewDrop: true, // File ko browser/WebView mein accidentally open hone se rokne ke liye
+			DisableWebViewDrop: true,
 		},
 	})
 
