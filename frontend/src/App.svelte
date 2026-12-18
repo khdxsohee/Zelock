@@ -1,79 +1,295 @@
 <script lang="ts">
-  import logo from './assets/images/logo-universal.png'
-  import {Greet} from '../wailsjs/go/main/App.js'
+  import { onMount } from "svelte";
+  import { EventsOn } from "../wailsjs/runtime/runtime";
+  import {
+    Lock,
+    Unlock,
+    Shred,
+    SelectFile,
+    SelectFolder,
+    SelectZelock,
+  } from "../wailsjs/go/main/App";
 
-  let resultText: string = "Please enter your name below 👇"
-  let name: string
+  let tab: "lock" | "unlock" | "shred" = "lock";
+  let path = "";
+  let password = "";
+  let status = "";
+  let busy = false;
 
-  function greet(): void {
-    Greet(name).then(result => resultText = result)
+  function score(pw: string): number {
+    if (!pw) return 0;
+
+    let s = 0;
+
+    if (pw.length >= 8) s++;
+    if (pw.length >= 12) s++;
+    if (pw.length >= 16) s++;
+    if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) s++;
+    if (/\d/.test(pw)) s++;
+    if (/[^A-Za-z0-9]/.test(pw)) s++;
+
+    return Math.min(5, s);
+  }
+
+  $: strength = score(password);
+  $: strengthLabel =
+    strength <= 1 ? "Weak" : strength <= 3 ? "Good" : "Unbreakable";
+
+  $: canRun =
+    !busy &&
+    path !== "" &&
+    (tab === "shred" || password !== "");
+
+  onMount(() => {
+    EventsOn("zelock:drop", (data: any) => {
+      const paths = data as string[];
+      if (paths && paths.length > 0) {
+        path = paths[0];
+      }
+    });
+  });
+
+  async function pickFile() {
+    try {
+      status = "";
+
+      let selected = "";
+
+      if (tab === "unlock") {
+        selected = await SelectZelock();
+      } else {
+        selected = await SelectFile();
+      }
+
+      if (selected) {
+        path = selected;
+      }
+    } catch (e) {
+      status = String(e);
+    }
+  }
+
+  async function pickFolder() {
+    try {
+      status = "";
+      const selected = await SelectFolder();
+      if (selected) {
+        path = selected;
+      }
+    } catch (e) {
+      status = String(e);
+    }
+  }
+
+  async function run() {
+    if (!canRun) return;
+
+    if (tab === "shred" && !window.confirm("Shred permanently?")) {
+      return;
+    }
+
+    busy = true;
+    status = "";
+
+    try {
+      if (tab === "lock") {
+        await Lock(path, password);
+      } else if (tab === "unlock") {
+        await Unlock(path, password);
+      } else if (tab === "shred") {
+        await Shred(path);
+      }
+
+      path = "";
+      password = "";
+      status = "Done";
+    } catch (e) {
+      status = String(e);
+    } finally {
+      busy = false;
+    }
   }
 </script>
 
 <main>
-  <img alt="Wails logo" id="logo" src="{logo}">
-  <div class="result" id="result">{resultText}</div>
-  <div class="input-box" id="input">
-    <input autocomplete="off" bind:value={name} class="input" id="name" type="text"/>
-    <button class="btn" on:click={greet}>Greet</button>
-  </div>
+  <nav>
+    <button class:active={tab === "lock"} on:click={() => (tab = "lock")}>
+      Lock
+    </button>
+
+    <button class:active={tab === "unlock"} on:click={() => (tab = "unlock")}>
+      Unlock
+    </button>
+
+    <button class:active={tab === "shred"} on:click={() => (tab = "shred")}>
+      Shred
+    </button>
+  </nav>
+
+  <section>
+    <div class="drop" on:click={pickFile}>
+      {#if path}
+        {path}
+      {:else}
+        Drop or click
+      {/if}
+    </div>
+
+    {#if tab !== "unlock"}
+      <div class="row">
+        <button on:click={pickFolder}>Folder</button>
+      </div>
+    {/if}
+
+    {#if tab !== "shred"}
+      <input
+        type="password"
+        placeholder="Password"
+        bind:value={password}
+      />
+    {/if}
+
+    {#if tab === "lock"}
+      <div class="meter">
+        <div style="width:{strength * 20}%"></div>
+      </div>
+
+      <div class="small">{strengthLabel}</div>
+    {/if}
+
+    <button class="primary" disabled={!canRun} on:click={run}>
+      {#if busy}
+        Working...
+      {:else if tab === "lock"}
+        Lock
+      {:else if tab === "unlock"}
+        Unlock
+      {:else}
+        Shred
+      {/if}
+    </button>
+
+    <div class="status">{status}</div>
+  </section>
 </main>
 
 <style>
-
-  #logo {
-    display: block;
-    width: 50%;
-    height: 50%;
-    margin: auto;
-    padding: 10% 0 0;
-    background-position: center;
-    background-repeat: no-repeat;
-    background-size: 100% 100%;
-    background-origin: content-box;
+  :global(*, *::before, *::after) {
+    box-sizing: border-box;
   }
 
-  .result {
-    height: 20px;
-    line-height: 20px;
-    margin: 1.5rem auto;
+  :global(body) {
+    margin: 0;
   }
 
-  .input-box .btn {
-    width: 60px;
-    height: 30px;
-    line-height: 30px;
-    border-radius: 3px;
-    border: none;
-    margin: 0 0 0 20px;
-    padding: 0 8px;
+  main {
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px;
+    background: #101216;
+    color: #e8eaed;
+    font-family: "Segoe UI", system-ui, sans-serif;
+  }
+
+  nav {
+    display: flex;
+    gap: 8px;
+  }
+
+  button {
+    background: #1a1e24;
+    border: 1px solid #2a3038;
+    color: #e8eaed;
+    border-radius: 10px;
+    padding: 8px 10px;
     cursor: pointer;
+    font-size: 13px;
   }
 
-  .input-box .btn:hover {
-    background-image: linear-gradient(to top, #cfd9df 0%, #e2ebf0 100%);
-    color: #333333;
+  button:hover {
+    border-color: #3b82f6;
   }
 
-  .input-box .input {
-    border: none;
-    border-radius: 3px;
+  button.active {
+    border-color: #3b82f6;
+    color: #ffffff;
+  }
+
+  button.primary {
+    background: #2563eb;
+    border-color: #2563eb;
+    color: #ffffff;
+    width: 100%;
+  }
+
+  button.primary:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .drop {
+    border: 1px dashed #39404a;
+    border-radius: 12px;
+    padding: 18px 12px;
+    text-align: center;
+    color: #9aa4b2;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+  }
+
+  .row {
+    display: flex;
+    gap: 8px;
+  }
+
+  input {
+    width: 100%;
+    background: #151920;
+    border: 1px solid #2a3038;
+    color: #e8eaed;
+    border-radius: 10px;
+    padding: 9px 10px;
     outline: none;
-    height: 30px;
-    line-height: 30px;
-    padding: 0 10px;
-    background-color: rgba(240, 240, 240, 1);
-    -webkit-font-smoothing: antialiased;
+    font-size: 13px;
   }
 
-  .input-box .input:hover {
-    border: none;
-    background-color: rgba(255, 255, 255, 1);
+  input:focus {
+    border-color: #3b82f6;
   }
 
-  .input-box .input:focus {
-    border: none;
-    background-color: rgba(255, 255, 255, 1);
+  .meter {
+    height: 4px;
+    background: #1a1e24;
+    border-radius: 999px;
+    overflow: hidden;
   }
 
+  .meter div {
+    height: 100%;
+    background: #2563eb;
+    transition: width 0.15s;
+  }
+
+  .small {
+    font-size: 12px;
+    color: #8b93a1;
+  }
+
+  .status {
+    font-size: 12px;
+    color: #9aa4b2;
+    min-height: 16px;
+    overflow-wrap: anywhere;
+  }
 </style>
