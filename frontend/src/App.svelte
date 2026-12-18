@@ -1,13 +1,14 @@
 <script lang="ts">
-import { OnFileDrop } from "../wailsjs/runtime/runtime";
-import {
-  Lock,
-  Unlock,
-  Shred,
-  SelectFile,
-  SelectFolder,
-  SelectZelock,
-} from "../wailsjs/go/main/App";
+  import { onMount } from "svelte";
+  import { OnFileDrop } from "../wailsjs/runtime/runtime";
+  import {
+    Lock,
+    Unlock,
+    Shred,
+    SelectFile,
+    SelectFolder,
+    SelectZelock,
+  } from "../wailsjs/go/main/App";
 
   let tab: "lock" | "unlock" | "shred" = "lock";
   let path = "";
