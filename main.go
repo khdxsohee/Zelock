@@ -24,8 +24,10 @@ func main() {
 		Bind: []interface{}{
 			app,
 		},
-		FileDropEnabled: true,
-		OnFileDrop:      app.fileDrop,
+		DragAndDrop: &options.DragAndDrop{
+			EnableFileDrop:     true,
+			DisableWebViewDrop: true, // File ko browser/WebView mein accidentally open hone se rokne ke liye
+		},
 	})
 
 	if err != nil {

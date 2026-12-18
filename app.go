@@ -24,12 +24,6 @@ func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 }
 
-func (a *App) fileDrop(x, y int, paths []string) {
-	if len(paths) > 0 {
-		runtime.EventsEmit(a.ctx, "zelock:drop", paths)
-	}
-}
-
 func (a *App) SelectFile() (string, error) {
 	return runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
 		Title: "Select file",

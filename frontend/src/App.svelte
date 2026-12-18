@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { EventsOn } from "../wailsjs/runtime/runtime";
+  import { OnFileDrop } from "../wailsjs/runtime/runtime"; 
   import {
     Lock,
     Unlock,
@@ -18,52 +18,39 @@
 
   function score(pw: string): number {
     if (!pw) return 0;
-
     let s = 0;
-
     if (pw.length >= 8) s++;
     if (pw.length >= 12) s++;
     if (pw.length >= 16) s++;
     if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) s++;
     if (/\d/.test(pw)) s++;
     if (/[^A-Za-z0-9]/.test(pw)) s++;
-
     return Math.min(5, s);
   }
 
   $: strength = score(password);
-  $: strengthLabel =
-    strength <= 1 ? "Weak" : strength <= 3 ? "Good" : "Unbreakable";
-
-  $: canRun =
-    !busy &&
-    path !== "" &&
-    (tab === "shred" || password !== "");
+  $: strengthLabel = strength <= 1 ? "Weak" : strength <= 3 ? "Good" : "Unbreakable";
+  $: canRun = !busy && path !== "" && (tab === "shred" || password !== "");
 
   onMount(() => {
-    EventsOn("zelock:drop", (data: any) => {
-      const paths = data as string[];
+    // false = trigger on any drop in window, true = only on target with --wails-drop-target
+    OnFileDrop((x, y, paths) => {
       if (paths && paths.length > 0) {
         path = paths[0];
       }
-    });
+    }, false);
   });
 
   async function pickFile() {
     try {
       status = "";
-
       let selected = "";
-
       if (tab === "unlock") {
         selected = await SelectZelock();
       } else {
         selected = await SelectFile();
       }
-
-      if (selected) {
-        path = selected;
-      }
+      if (selected) path = selected;
     } catch (e) {
       status = String(e);
     }
@@ -73,9 +60,7 @@
     try {
       status = "";
       const selected = await SelectFolder();
-      if (selected) {
-        path = selected;
-      }
+      if (selected) path = selected;
     } catch (e) {
       status = String(e);
     }
@@ -92,13 +77,9 @@
     status = "";
 
     try {
-      if (tab === "lock") {
-        await Lock(path, password);
-      } else if (tab === "unlock") {
-        await Unlock(path, password);
-      } else if (tab === "shred") {
-        await Shred(path);
-      }
+      if (tab === "lock") await Lock(path, password);
+      else if (tab === "unlock") await Unlock(path, password);
+      else if (tab === "shred") await Shred(path);
 
       path = "";
       password = "";
@@ -113,17 +94,9 @@
 
 <main>
   <nav>
-    <button class:active={tab === "lock"} on:click={() => (tab = "lock")}>
-      Lock
-    </button>
-
-    <button class:active={tab === "unlock"} on:click={() => (tab = "unlock")}>
-      Unlock
-    </button>
-
-    <button class:active={tab === "shred"} on:click={() => (tab = "shred")}>
-      Shred
-    </button>
+    <button class:active={tab === "lock"} on:click={() => (tab = "lock")}>Lock</button>
+    <button class:active={tab === "unlock"} on:click={() => (tab = "unlock")}>Unlock</button>
+    <button class:active={tab === "shred"} on:click={() => (tab = "shred")}>Shred</button>
   </nav>
 
   <section>
@@ -142,18 +115,13 @@
     {/if}
 
     {#if tab !== "shred"}
-      <input
-        type="password"
-        placeholder="Password"
-        bind:value={password}
-      />
+      <input type="password" placeholder="Password" bind:value={password} />
     {/if}
 
     {#if tab === "lock"}
       <div class="meter">
         <div style="width:{strength * 20}%"></div>
       </div>
-
       <div class="small">{strengthLabel}</div>
     {/if}
 
@@ -174,13 +142,8 @@
 </main>
 
 <style>
-  :global(*, *::before, *::after) {
-    box-sizing: border-box;
-  }
-
-  :global(body) {
-    margin: 0;
-  }
+  :global(*, *::before, *::after) { box-sizing: border-box; }
+  :global(body) { margin: 0; }
 
   main {
     height: 100vh;
@@ -193,10 +156,7 @@
     font-family: "Segoe UI", system-ui, sans-serif;
   }
 
-  nav {
-    display: flex;
-    gap: 8px;
-  }
+  nav { display: flex; gap: 8px; }
 
   button {
     background: #1a1e24;
@@ -208,14 +168,8 @@
     font-size: 13px;
   }
 
-  button:hover {
-    border-color: #3b82f6;
-  }
-
-  button.active {
-    border-color: #3b82f6;
-    color: #ffffff;
-  }
+  button:hover { border-color: #3b82f6; }
+  button.active { border-color: #3b82f6; color: #ffffff; }
 
   button.primary {
     background: #2563eb;
@@ -224,16 +178,9 @@
     width: 100%;
   }
 
-  button.primary:disabled {
-    opacity: 0.45;
-    cursor: default;
-  }
+  button.primary:disabled { opacity: 0.45; cursor: default; }
 
-  section {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
+  section { display: flex; flex-direction: column; gap: 10px; }
 
   .drop {
     border: 1px dashed #39404a;
@@ -246,12 +193,18 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: 13px;
+    --wails-drop-target: drop; /* Wails native drop target detection */
+    transition: border-color 0.2s, background 0.2s;
   }
 
-  .row {
-    display: flex;
-    gap: 8px;
+  /* Wails automatically adds this class when dragging over the target */
+  .drop:global(.wails-drop-target-active) {
+    border-color: #3b82f6;
+    background: #1a1e24;
+    color: #ffffff;
   }
+
+  .row { display: flex; gap: 8px; }
 
   input {
     width: 100%;
@@ -264,9 +217,7 @@
     font-size: 13px;
   }
 
-  input:focus {
-    border-color: #3b82f6;
-  }
+  input:focus { border-color: #3b82f6; }
 
   .meter {
     height: 4px;
@@ -281,15 +232,6 @@
     transition: width 0.15s;
   }
 
-  .small {
-    font-size: 12px;
-    color: #8b93a1;
-  }
-
-  .status {
-    font-size: 12px;
-    color: #9aa4b2;
-    min-height: 16px;
-    overflow-wrap: anywhere;
-  }
+  .small { font-size: 12px; color: #8b93a1; }
+  .status { font-size: 12px; color: #9aa4b2; min-height: 16px; overflow-wrap: anywhere; }
 </style>
