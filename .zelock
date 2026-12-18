@@ -1,0 +1,13 @@
+[4 bytes]  Magic: "ZELK"
+[1 byte]   Version: 1
+[16 bytes] Argon2id salt
+[12 bytes] AES-GCM base nonce
+[4 bytes]  Argon2 memory KiB, little-endian
+[4 bytes]  Argon2 time, little-endian
+[1 byte]   Argon2 threads
+[4 bytes]  Chunk size, little-endian
+
+Then repeated chunks:
+[1 byte]   final flag: 0 or 1
+[4 bytes]  encrypted chunk length, little-endian
+[bytes]    AES-256-GCM encrypted chunk + 16-byte auth tag
