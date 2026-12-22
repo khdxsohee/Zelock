@@ -1,36 +1,26 @@
 package vault
 
 import (
-	"bufio"
 	"context"
-	"os"
+	"io"
 	"path/filepath"
-
-	zc "zelock/internal/crypto"
 )
 
-// Check decrypts a container without writing anything. Use it to test a backup,
-// or to confirm a password before deleting your only other copy.
-func Check(ctx context.Context, path, password string, emit func(Progress)) error {
-	path, err := filepath.Abs(path)
+// Check decrypts a container without writing anything.
+func Check(ctx context.Context, path, password string, kfHash []byte, emit func(Progress)) error {
+	c, err := openContainer(ctx, path, password, kfHash, "verify", emit)
 	if err != nil {
 		return err
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	h, _, err := zc.ReadHeader(bufio.NewReader(f))
-	f.Close()
-	if err != nil {
-		return err
-	}
+	defer c.Close()
 
-	key := zc.DeriveKey([]byte(password), h.Salt[:], zc.Params{Time: h.Time, Memory: h.Memory, Threads: h.Threads})
-	defer zc.Wipe(key)
-
-	if err := verify(ctx, path, key, emit); err != nil {
-		return err
+	if _, err := io.Copy(io.Discard, ctxReader{ctx: ctx, r: c.plain}); err != nil {
+		return mapReadErr(err)
+	}
+	if c.gz != nil {
+		if err := c.gz.Close(); err != nil {
+			return mapReadErr(err)
+		}
 	}
 	emit(Progress{Phase: "checked", File: filepath.Base(path), Percent: 100})
 	return nil
