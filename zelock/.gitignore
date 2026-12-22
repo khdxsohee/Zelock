@@ -1,3 +1,5 @@
-build/bin
-node_modules
-frontend/dist
+build/bin/
+node_modules/
+*.zelock
+*.part
+go.sum

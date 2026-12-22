@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Zelock</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="bar">
+      <span class="brand">Zelock</span>
+      <div class="tabs">
+        <button id="tabLock" class="tab active">Lock</button>
+        <button id="tabUnlock" class="tab">Unlock</button>
+      </div>
+    </header>
+
+    <div id="drop" class="drop" style="--wails-drop-target: drop">
+      <span class="drop-text">Drop files or folders</span>
+      <div class="drop-actions">
+        <button id="pickFiles" class="link">Browse files</button>
+        <span id="sep" class="sep"></span>
+        <button id="pickFolder" class="link">Browse folder</button>
+      </div>
+    </div>
+
+    <ul id="list" class="list"></ul>
+
+    <div class="field">
+      <input id="pw" type="password" placeholder="Password" autocomplete="off" spellcheck="false">
+      <button id="togglePw" class="link small">Show</button>
+    </div>
+
+    <div class="meter"><div id="meterFill"></div></div>
+    <div class="meta">
+      <span id="hint" class="hint"></span>
+      <span id="meterLabel" class="label"></span>
+    </div>
+
+    <div id="confirmRow" class="field">
+      <input id="pw2" type="password" placeholder="Confirm password" autocomplete="off" spellcheck="false">
+    </div>
+
+    <label id="shredRow" class="check">
+      <input id="shred" type="checkbox" checked>
+      <span>Shred originals after locking</span>
+    </label>
+
+    <button id="run" class="primary" disabled>Lock</button>
+
+    <div class="progress"><div id="bar"></div></div>
+    <div class="status">
+      <span id="status">Ready</span>
+      <button id="cancel" class="link small hidden">Cancel</button>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
