@@ -14,6 +14,7 @@
         <button id="tabLock" class="tab active">Lock</button>
         <button id="tabUnlock" class="tab">Unlock</button>
         <button id="tabCheck" class="tab">Check</button>
+        <button id="tabSalvage" class="tab">Salvage</button>
       </div>
     </header>
 
@@ -44,17 +45,29 @@
       <input id="pw2" type="password" placeholder="Confirm password" autocomplete="off" spellcheck="false">
     </div>
 
+    <div id="optRow" class="optrow">
+      <label class="check"><input id="shred" type="checkbox" checked><span>Shred originals</span></label>
+      <label class="check"><input id="compress" type="checkbox"><span>Compress</span></label>
+    </div>
+
+    <div id="combineRow" class="optrow">
+      <label class="check"><input id="combine" type="checkbox"><span>Combine into one container</span></label>
+      <input id="bundleName" class="mini hidden" type="text" value="Bundle" maxlength="60" spellcheck="false">
+    </div>
+
+    <div id="keyRow" class="out">
+      <span class="out-label">Key file</span>
+      <span id="keyPath" class="out-path">None</span>
+      <button id="clearKey" class="link small hidden">Clear</button>
+      <button id="pickKey" class="link small">Choose</button>
+    </div>
+
     <div id="outRow" class="out">
       <span class="out-label">Save to</span>
       <span id="outPath" class="out-path">Same folder</span>
       <button id="resetOut" class="link small hidden">Reset</button>
       <button id="pickOut" class="link small">Change</button>
     </div>
-
-    <label id="shredRow" class="check">
-      <input id="shred" type="checkbox" checked>
-      <span>Shred originals after locking</span>
-    </label>
 
     <button id="run" class="primary" disabled>Lock</button>
 
