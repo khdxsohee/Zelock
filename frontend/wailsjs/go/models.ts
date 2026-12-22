@@ -17,6 +17,7 @@ export namespace main {
 	export class JobResult {
 	    ok: string[];
 	    failed: Failed[];
+	    skipped: string[];
 	
 	    static createFrom(source: any = {}) {
 	        return new JobResult(source);
@@ -26,6 +27,7 @@ export namespace main {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.ok = source["ok"];
 	        this.failed = this.convertValues(source["failed"], Failed);
+	        this.skipped = source["skipped"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -48,6 +50,7 @@ export namespace main {
 	}
 	export class Options {
 	    shred: boolean;
+	    outDir: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Options(source);
@@ -56,6 +59,7 @@ export namespace main {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.shred = source["shred"];
+	        this.outDir = source["outDir"];
 	    }
 	}
 

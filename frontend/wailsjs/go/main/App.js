@@ -6,6 +6,10 @@ export function Cancel() {
   return window['go']['main']['App']['Cancel']();
 }
 
+export function Check(arg1, arg2) {
+  return window['go']['main']['App']['Check'](arg1, arg2);
+}
+
 export function CheckPassword(arg1) {
   return window['go']['main']['App']['CheckPassword'](arg1);
 }
@@ -26,6 +30,10 @@ export function PickFolder() {
   return window['go']['main']['App']['PickFolder']();
 }
 
-export function Unlock(arg1, arg2) {
-  return window['go']['main']['App']['Unlock'](arg1, arg2);
+export function Reveal(arg1) {
+  return window['go']['main']['App']['Reveal'](arg1);
+}
+
+export function Unlock(arg1, arg2, arg3) {
+  return window['go']['main']['App']['Unlock'](arg1, arg2, arg3);
 }
