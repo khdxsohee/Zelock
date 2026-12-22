@@ -96,3 +96,33 @@ func guard(src string) error {
 	}
 	return nil
 }
+
+// resolveOut picks and validates the output directory.
+func resolveOut(src, outDir string) (string, error) {
+	if outDir == "" {
+		return filepath.Dir(src), nil
+	}
+	dir, err := filepath.Abs(outDir)
+	if err != nil {
+		return "", err
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		return "", errors.New("output folder does not exist")
+	}
+	if !info.IsDir() {
+		return "", errors.New("output path is not a folder")
+	}
+	return dir, nil
+}
+
+// isInside reports whether child is parent itself or lives under it.
+func isInside(parent, child string) bool {
+	p := strings.ToLower(filepath.Clean(parent))
+	c := strings.ToLower(filepath.Clean(child))
+	rel, err := filepath.Rel(p, c)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)))
+}
