@@ -16,9 +16,9 @@ func main() {
 	app := NewApp()
 
 	err := wails.Run(&options.App{
-		Title:            "Zelock 1.1.0",
+		Title:            "Zelock 1.2.0",
 		Width:            460,
-		Height:           620,
+		Height:           660,
 		MinWidth:         460,
 		MinHeight:        620,
 		MaxWidth:         460,
