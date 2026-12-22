@@ -127,3 +127,16 @@ input.mini {
 input.mini:focus { border-color: var(--accent); }
 
 #keyRow .out-label, #outRow .out-label { min-width: 44px; }
+
+.total { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 15px; }
+
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--line); flex: none; }
+.dot.working { background: var(--accent); }
+.dot.done { background: var(--ok); }
+.dot.failed { background: var(--bad); }
+.dot.skipped { background: var(--warn); }
+
+.row.failed { border-color: #3a2429; }
+.row.done .name { color: var(--muted); }
+
+.foot { display: flex; justify-content: flex-end; min-height: 14px; }
