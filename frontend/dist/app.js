@@ -1,13 +1,19 @@
 const el = (id) => document.getElementById(id);
 const api = () => window.go.main.App;
 
-const state = { mode: "lock", items: [], busy: false };
+const state = {
+  mode: "lock", items: [], busy: false,
+  outDir: "", lastOut: "", caps: false, strength: null
+};
 
 const PHASE = {
   scan: "Scanning", encrypt: "Encrypting", verify: "Verifying",
   shred: "Shredding", decrypt: "Decrypting", locked: "Locked",
-  unlocked: "Unlocked", warn: "Warning"
+  unlocked: "Unlocked", checked: "Checked", skip: "Skipped", warn: "Warning"
 };
+
+const LABEL = { lock: "Lock", unlock: "Unlock", check: "Check" };
+const VERB = { lock: "Locked", unlock: "Unlocked", check: "Checked" };
 
 function fmtSize(n) {
   if (n < 1024) return n + " B";
@@ -23,10 +29,28 @@ function setStatus(text, kind) {
   s.className = kind || "";
 }
 
+function paintHint() {
+  const h = el("hint");
+  if (state.caps) {
+    h.textContent = "Caps Lock is on";
+    h.className = "hint warn";
+    return;
+  }
+  h.textContent = (state.strength && state.strength.hint) || "";
+  h.className = "hint";
+}
+
+function paintMatch() {
+  const a = el("pw").value, b = el("pw2").value;
+  el("pw2").className = !b ? "" : (a === b ? "match" : "mismatch");
+}
+
 function render() {
   const list = el("list");
   list.textContent = "";
+  let sum = 0;
   state.items.forEach((it, i) => {
+    sum += it.size;
     const row = document.createElement("li");
     row.className = "row";
 
@@ -48,13 +72,16 @@ function render() {
     row.append(name, size, x);
     list.append(row);
   });
+  el("total").textContent = state.items.length
+    ? state.items.length + (state.items.length === 1 ? " item · " : " items · ") + fmtSize(sum)
+    : "";
   updateRun();
 }
 
 function updateRun() {
   const pw = el("pw").value;
   const ok = state.items.length > 0 && pw.length > 0 &&
-    (state.mode === "unlock" || (pw.length >= 8 && pw === el("pw2").value));
+    (state.mode !== "lock" || (pw.length >= 8 && pw === el("pw2").value));
   el("run").disabled = state.busy || !ok;
 }
 
@@ -62,15 +89,22 @@ function setMode(mode) {
   if (state.busy) return;
   state.mode = mode;
   state.items = [];
-  el("tabLock").classList.toggle("active", mode === "lock");
+  const isLock = mode === "lock";
+
+  el("tabLock").classList.toggle("active", isLock);
   el("tabUnlock").classList.toggle("active", mode === "unlock");
-  el("confirmRow").classList.toggle("hidden", mode !== "lock");
-  el("shredRow").classList.toggle("hidden", mode !== "lock");
-  el("pickFolder").classList.toggle("hidden", mode !== "lock");
-  el("sep").classList.toggle("hidden", mode !== "lock");
-  el("run").textContent = mode === "lock" ? "Lock" : "Unlock";
+  el("tabCheck").classList.toggle("active", mode === "check");
+  el("confirmRow").classList.toggle("hidden", !isLock);
+  el("shredRow").classList.toggle("hidden", !isLock);
+  el("outRow").classList.toggle("hidden", mode === "check");
+  el("pickFolder").classList.toggle("hidden", !isLock);
+  el("sep").classList.toggle("hidden", !isLock);
+  el("dropText").textContent = isLock ? "Drop files or folders" : "Drop .zelock files";
+  el("run").textContent = LABEL[mode];
   el("pw2").value = "";
   el("bar").style.width = "0";
+  el("show").classList.add("hidden");
+  paintMatch();
   setStatus("Ready");
   render();
 }
@@ -78,10 +112,10 @@ function setMode(mode) {
 function setBusy(on) {
   state.busy = on;
   el("cancel").classList.toggle("hidden", !on);
-  ["pw", "pw2", "shred", "pickFiles", "pickFolder", "tabLock", "tabUnlock"].forEach(id => {
-    el(id).disabled = on;
-  });
-  el("drop").classList.toggle("over", false);
+  if (on) el("show").classList.add("hidden");
+  ["pw", "pw2", "shred", "pickFiles", "pickFolder", "pickOut", "resetOut",
+   "tabLock", "tabUnlock", "tabCheck"].forEach(id => { el(id).disabled = on; });
+  el("drop").classList.remove("over");
   updateRun();
 }
 
@@ -93,8 +127,9 @@ async function addPaths(paths) {
   try {
     const info = await api().Inspect(fresh);
     info.forEach(it => {
-      if (state.mode === "unlock" && !it.path.toLowerCase().endsWith(".zelock")) return;
-      if (state.mode === "unlock" && it.isDir) return;
+      if (state.mode !== "lock") {
+        if (it.isDir || !it.path.toLowerCase().endsWith(".zelock")) return;
+      }
       state.items.push(it);
     });
     render();
@@ -108,12 +143,13 @@ function refreshStrength() {
   clearTimeout(strengthTimer);
   strengthTimer = setTimeout(async () => {
     const r = await api().CheckPassword(el("pw").value);
-    const fill = el("meterFill");
+    state.strength = r;
     const widths = [12, 30, 55, 80, 100];
+    const fill = el("meterFill");
     fill.style.width = r.label ? widths[r.score] + "%" : "0";
     fill.className = r.label ? "m" + r.score : "";
-    el("meterLabel").textContent = r.label;
-    el("hint").textContent = r.hint || "";
+    el("meterLabel").textContent = r.label || "";
+    paintHint();
     updateRun();
   }, 120);
 }
@@ -124,8 +160,10 @@ function resetAfterJob() {
   el("meterFill").style.width = "0";
   el("meterFill").className = "";
   el("meterLabel").textContent = "";
-  el("hint").textContent = "";
+  state.strength = null;
   state.items = [];
+  paintHint();
+  paintMatch();
   render();
 }
 
@@ -134,26 +172,39 @@ async function run() {
   setBusy(true);
   el("bar").style.width = "0";
   setStatus("Working");
+  const opts = { shred: el("shred").checked, outDir: state.outDir };
   try {
     const paths = state.items.map(i => i.path);
-    const res = state.mode === "lock"
-      ? await api().Lock(paths, el("pw").value, el("pw2").value, { shred: el("shred").checked })
-      : await api().Unlock(paths, el("pw").value);
+    let res;
+    if (state.mode === "lock") res = await api().Lock(paths, el("pw").value, el("pw2").value, opts);
+    else if (state.mode === "unlock") res = await api().Unlock(paths, el("pw").value, opts);
+    else res = await api().Check(paths, el("pw").value);
 
-    const done = (res.ok || []).length;
+    const ok = res.ok || [];
     const failed = res.failed || [];
+    const skipped = res.skipped || [];
     el("bar").style.width = "100%";
 
+    state.lastOut = state.mode === "check" ? "" : (ok.length ? ok[ok.length - 1] : "");
+    el("show").classList.toggle("hidden", !state.lastOut);
+
+    const noun = state.mode === "check" ? "container" : "item";
+    const count = ok.length + (ok.length === 1 ? " " + noun : " " + noun + "s");
+
     if (failed.length) {
-      setStatus(done + " done, " + failed.length + " failed: " + failed[0].error, "bad");
+      setStatus(ok.length + " done, " + failed.length + " failed: " + failed[0].error, "bad");
+    } else if (skipped.length) {
+      setStatus(VERB[state.mode] + " " + count + " · " + skipped.length + " files skipped, originals kept", "warn");
+      resetAfterJob();
     } else {
-      setStatus((state.mode === "lock" ? "Locked " : "Unlocked ") + done + (done === 1 ? " item" : " items"), "ok");
+      setStatus(VERB[state.mode] + " " + count, "ok");
       resetAfterJob();
     }
   } catch (e) {
     const msg = String(e);
+    const cancelled = msg.includes("context canceled");
     el("bar").style.width = "0";
-    setStatus(msg.includes("context canceled") ? "Cancelled" : msg, msg.includes("context canceled") ? "warn" : "bad");
+    setStatus(cancelled ? "Cancelled" : msg, cancelled ? "warn" : "bad");
   } finally {
     setBusy(false);
   }
@@ -162,16 +213,29 @@ async function run() {
 function bind() {
   el("tabLock").onclick = () => setMode("lock");
   el("tabUnlock").onclick = () => setMode("unlock");
+  el("tabCheck").onclick = () => setMode("check");
   el("run").onclick = run;
   el("cancel").onclick = () => api().Cancel();
+  el("show").onclick = () => api().Reveal(state.lastOut).catch(e => setStatus(String(e), "bad"));
 
-  el("pickFiles").onclick = async () => {
-    const paths = await api().PickFiles(state.mode);
-    addPaths(paths);
-  };
+  el("pickFiles").onclick = async () => addPaths(await api().PickFiles(state.mode));
   el("pickFolder").onclick = async () => {
-    const path = await api().PickFolder();
-    if (path) addPaths([path]);
+    const p = await api().PickFolder();
+    if (p) addPaths([p]);
+  };
+  el("pickOut").onclick = async () => {
+    const p = await api().PickFolder();
+    if (!p) return;
+    state.outDir = p;
+    el("outPath").textContent = p;
+    el("outPath").title = p;
+    el("resetOut").classList.remove("hidden");
+  };
+  el("resetOut").onclick = () => {
+    state.outDir = "";
+    el("outPath").textContent = "Same folder";
+    el("outPath").title = "";
+    el("resetOut").classList.add("hidden");
   };
 
   el("togglePw").onclick = () => {
@@ -180,17 +244,33 @@ function bind() {
     el("togglePw").textContent = shown ? "Show" : "Hide";
   };
 
-  el("pw").addEventListener("input", () => { refreshStrength(); updateRun(); });
-  el("pw2").addEventListener("input", updateRun);
+  el("pw").addEventListener("input", () => { refreshStrength(); paintMatch(); updateRun(); });
+  el("pw2").addEventListener("input", () => { paintMatch(); updateRun(); });
+
   [el("pw"), el("pw2")].forEach(input => {
-    input.addEventListener("keydown", e => { if (e.key === "Enter") run(); });
+    input.addEventListener("keydown", e => {
+      if (e.key === "Enter") run();
+      if (e.getModifierState) { state.caps = e.getModifierState("CapsLock"); paintHint(); }
+    });
+    input.addEventListener("keyup", e => {
+      if (e.getModifierState) { state.caps = e.getModifierState("CapsLock"); paintHint(); }
+    });
+    input.addEventListener("blur", () => { state.caps = false; paintHint(); });
+  });
+
+  document.addEventListener("keydown", e => {
+    if (e.key === "Escape" && state.busy) api().Cancel();
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
+      e.preventDefault();
+      if (!state.busy) el("pickFiles").click();
+    }
   });
 
   window.runtime.EventsOn("job:progress", p => {
     el("bar").style.width = (p.percent || 0).toFixed(1) + "%";
-    const label = PHASE[p.phase] || p.phase;
     if (p.phase === "warn") { setStatus(p.file, "warn"); return; }
-    setStatus(label + " " + p.index + "/" + p.total + " · " + p.file);
+    if (p.phase === "skip") { setStatus("Skipped " + p.file, "warn"); return; }
+    setStatus((PHASE[p.phase] || p.phase) + " " + p.index + "/" + p.total + " · " + p.file);
   });
 
   window.runtime.OnFileDrop((x, y, paths) => addPaths(paths), true);
@@ -204,7 +284,6 @@ function bind() {
   updateRun();
 }
 
-// Wails injects window.go and window.runtime shortly after load.
 (function wait() {
   if (window.go && window.go.main && window.go.main.App && window.runtime) return bind();
   setTimeout(wait, 25);

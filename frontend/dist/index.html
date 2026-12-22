@@ -13,11 +13,12 @@
       <div class="tabs">
         <button id="tabLock" class="tab active">Lock</button>
         <button id="tabUnlock" class="tab">Unlock</button>
+        <button id="tabCheck" class="tab">Check</button>
       </div>
     </header>
 
     <div id="drop" class="drop" style="--wails-drop-target: drop">
-      <span class="drop-text">Drop files or folders</span>
+      <span id="dropText" class="drop-text">Drop files or folders</span>
       <div class="drop-actions">
         <button id="pickFiles" class="link">Browse files</button>
         <span id="sep" class="sep"></span>
@@ -26,6 +27,7 @@
     </div>
 
     <ul id="list" class="list"></ul>
+    <div id="total" class="total"></div>
 
     <div class="field">
       <input id="pw" type="password" placeholder="Password" autocomplete="off" spellcheck="false">
@@ -42,6 +44,13 @@
       <input id="pw2" type="password" placeholder="Confirm password" autocomplete="off" spellcheck="false">
     </div>
 
+    <div id="outRow" class="out">
+      <span class="out-label">Save to</span>
+      <span id="outPath" class="out-path">Same folder</span>
+      <button id="resetOut" class="link small hidden">Reset</button>
+      <button id="pickOut" class="link small">Change</button>
+    </div>
+
     <label id="shredRow" class="check">
       <input id="shred" type="checkbox" checked>
       <span>Shred originals after locking</span>
@@ -52,7 +61,10 @@
     <div class="progress"><div id="bar"></div></div>
     <div class="status">
       <span id="status">Ready</span>
-      <button id="cancel" class="link small hidden">Cancel</button>
+      <span class="status-actions">
+        <button id="show" class="link small hidden">Show</button>
+        <button id="cancel" class="link small hidden">Cancel</button>
+      </span>
     </div>
   </div>
 
