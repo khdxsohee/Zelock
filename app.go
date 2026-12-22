@@ -7,30 +7,105 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 
+	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	zc "zelock/internal/crypto"
+	"zelock/internal/shell"
 	"zelock/internal/strength"
 	"zelock/internal/vault"
 )
 
 const Version = "1.2.0"
 
+// OpenRequest is a mode plus paths coming from the command line or Explorer.
+type OpenRequest struct {
+	Mode  string   `json:"mode"`
+	Paths []string `json:"paths"`
+}
+
+// ItemState drives the per-row queue status. Index -1 means every row.
+type ItemState struct {
+	Index   int    `json:"index"`
+	Total   int    `json:"total"`
+	State   string `json:"state"`
+	Message string `json:"message"`
+}
+
 type App struct {
-	ctx    context.Context
-	mu     sync.Mutex
-	cancel context.CancelFunc
-	busy   bool
+	ctx     context.Context
+	mu      sync.Mutex
+	cancel  context.CancelFunc
+	busy    bool
+	pending OpenRequest
 }
 
 func NewApp() *App { return &App{} }
 
-func (a *App) startup(ctx context.Context)  { a.ctx = ctx }
+func (a *App) startup(ctx context.Context) {
+	a.ctx = ctx
+	a.pending = parseArgs(os.Args[1:])
+}
+
 func (a *App) shutdown(ctx context.Context) { a.Cancel() }
 
-// Options carries the per-job settings from the UI.
+func (a *App) secondInstance(data options.SecondInstanceData) {
+	req := parseArgs(data.Args)
+	a.mu.Lock()
+	if req.Mode != "" {
+		a.pending.Mode = req.Mode
+	}
+	a.pending.Paths = append(a.pending.Paths, req.Paths...)
+	a.mu.Unlock()
+
+	runtime.WindowUnminimise(a.ctx)
+	runtime.WindowShow(a.ctx)
+	runtime.EventsEmit(a.ctx, "app:open")
+}
+
+// Pending hands over queued paths and clears the queue. The frontend calls it
+// once on ready and again whenever app:open fires.
+func (a *App) Pending() OpenRequest {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	r := a.pending
+	a.pending = OpenRequest{}
+	return r
+}
+
+// parseArgs understands --lock / --unlock / --check / --salvage plus bare paths.
+func parseArgs(args []string) OpenRequest {
+	var req OpenRequest
+	if len(args) > 0 {
+		if exe, err := os.Executable(); err == nil && strings.EqualFold(args[0], exe) {
+			args = args[1:]
+		}
+	}
+	for _, arg := range args {
+		switch strings.ToLower(strings.TrimSpace(arg)) {
+		case "--lock", "-l":
+			req.Mode = "lock"
+		case "--unlock", "-u":
+			req.Mode = "unlock"
+		case "--check", "-c":
+			req.Mode = "check"
+		case "--salvage", "-s":
+			req.Mode = "salvage"
+		default:
+			if strings.HasPrefix(arg, "-") {
+				continue
+			}
+			if p, err := filepath.Abs(arg); err == nil {
+				req.Paths = append(req.Paths, p)
+			}
+		}
+	}
+	return req
+}
+
 type Options struct {
 	Shred    bool   `json:"shred"`
 	OutDir   string `json:"outDir"`
@@ -45,7 +120,6 @@ type Failed struct {
 	Error string `json:"error"`
 }
 
-// JobResult is returned after every job.
 type JobResult struct {
 	OK      []string `json:"ok"`
 	Failed  []Failed `json:"failed"`
@@ -88,7 +162,10 @@ func (a *App) emitter(index, total int) func(vault.Progress) {
 	}
 }
 
-// keyHash reads the key file once per job, not once per item.
+func (a *App) item(index, total int, state, msg string) {
+	runtime.EventsEmit(a.ctx, "job:item", ItemState{Index: index, Total: total, State: state, Message: msg})
+}
+
 func keyHash(path string) ([]byte, error) {
 	if path == "" {
 		return nil, nil
@@ -141,10 +218,13 @@ func (a *App) Lock(paths []string, password, confirm string, opts Options) (JobR
 	}
 
 	if opts.Combine && len(paths) > 1 {
+		a.item(-1, 1, "working", "")
 		r, err := vault.LockBundle(ctx, paths, password, lo, a.emitter(0, 1))
 		if err != nil {
+			a.item(-1, 1, "failed", err.Error())
 			res.Failed = append(res.Failed, Failed{Path: "bundle", Error: err.Error()})
 		} else {
+			a.item(-1, 1, "done", r.Container)
 			res.OK = append(res.OK, r.Container)
 			res.Skipped = append(res.Skipped, r.Skipped...)
 		}
@@ -155,11 +235,14 @@ func (a *App) Lock(paths []string, password, confirm string, opts Options) (JobR
 		if ctx.Err() != nil {
 			break
 		}
+		a.item(i, len(paths), "working", "")
 		r, err := vault.Lock(ctx, p, password, lo, a.emitter(i, len(paths)))
 		if err != nil {
+			a.item(i, len(paths), "failed", err.Error())
 			res.Failed = append(res.Failed, Failed{Path: filepath.Base(p), Error: err.Error()})
 			continue
 		}
+		a.item(i, len(paths), "done", r.Container)
 		res.OK = append(res.OK, r.Container)
 		res.Skipped = append(res.Skipped, r.Skipped...)
 	}
@@ -191,11 +274,14 @@ func (a *App) Unlock(paths []string, password string, opts Options) (JobResult, 
 		if ctx.Err() != nil {
 			break
 		}
+		a.item(i, len(paths), "working", "")
 		out, err := vault.Unlock(ctx, p, password, uo, a.emitter(i, len(paths)))
 		if err != nil {
+			a.item(i, len(paths), "failed", err.Error())
 			res.Failed = append(res.Failed, Failed{Path: filepath.Base(p), Error: err.Error()})
 			continue
 		}
+		a.item(i, len(paths), "done", out)
 		res.OK = append(res.OK, out)
 	}
 	return res, ctx.Err()
@@ -225,16 +311,18 @@ func (a *App) Check(paths []string, password string, opts Options) (JobResult, e
 		if ctx.Err() != nil {
 			break
 		}
+		a.item(i, len(paths), "working", "")
 		if err := vault.Check(ctx, p, password, kf, a.emitter(i, len(paths))); err != nil {
+			a.item(i, len(paths), "failed", err.Error())
 			res.Failed = append(res.Failed, Failed{Path: filepath.Base(p), Error: err.Error()})
 			continue
 		}
+		a.item(i, len(paths), "done", "")
 		res.OK = append(res.OK, p)
 	}
 	return res, ctx.Err()
 }
 
-// Salvage recovers the readable part of damaged containers.
 func (a *App) Salvage(paths []string, password string, opts Options) (JobResult, error) {
 	res := JobResult{}
 	if len(paths) == 0 {
@@ -260,11 +348,14 @@ func (a *App) Salvage(paths []string, password string, opts Options) (JobResult,
 		if ctx.Err() != nil {
 			break
 		}
+		a.item(i, len(paths), "working", "")
 		r, err := vault.Salvage(ctx, p, password, uo, a.emitter(i, len(paths)))
 		if err != nil {
+			a.item(i, len(paths), "failed", err.Error())
 			res.Failed = append(res.Failed, Failed{Path: filepath.Base(p), Error: err.Error()})
 			continue
 		}
+		a.item(i, len(paths), "done", r.Output)
 		res.OK = append(res.OK, r.Output)
 		if r.Complete {
 			res.Notes = append(res.Notes, filepath.Base(p)+": container was intact, restored in full")
@@ -302,6 +393,10 @@ func (a *App) Reveal(path string) error {
 	}
 	return exec.Command("explorer.exe", "/select,", path).Start()
 }
+
+func (a *App) MenuInstalled() bool { return shell.Installed() }
+func (a *App) InstallMenu() error  { return shell.Install() }
+func (a *App) RemoveMenu() error   { return shell.Remove() }
 
 func (a *App) PickFiles(mode string) ([]string, error) {
 	opts := runtime.OpenDialogOptions{Title: "Select files"}
