@@ -6,7 +6,7 @@ import {vault} from '../models';
 
 export function Cancel():Promise<void>;
 
-export function Check(arg1:Array<string>,arg2:string):Promise<main.JobResult>;
+export function Check(arg1:Array<string>,arg2:string,arg3:main.Options):Promise<main.JobResult>;
 
 export function CheckPassword(arg1:string):Promise<strength.Result>;
 
@@ -18,6 +18,10 @@ export function PickFiles(arg1:string):Promise<Array<string>>;
 
 export function PickFolder():Promise<string>;
 
+export function PickKeyfile():Promise<string>;
+
 export function Reveal(arg1:string):Promise<void>;
+
+export function Salvage(arg1:Array<string>,arg2:string,arg3:main.Options):Promise<main.JobResult>;
 
 export function Unlock(arg1:Array<string>,arg2:string,arg3:main.Options):Promise<main.JobResult>;

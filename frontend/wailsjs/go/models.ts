@@ -18,6 +18,7 @@ export namespace main {
 	    ok: string[];
 	    failed: Failed[];
 	    skipped: string[];
+	    notes: string[];
 	
 	    static createFrom(source: any = {}) {
 	        return new JobResult(source);
@@ -28,6 +29,7 @@ export namespace main {
 	        this.ok = source["ok"];
 	        this.failed = this.convertValues(source["failed"], Failed);
 	        this.skipped = source["skipped"];
+	        this.notes = source["notes"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -51,6 +53,10 @@ export namespace main {
 	export class Options {
 	    shred: boolean;
 	    outDir: string;
+	    combine: boolean;
+	    name: string;
+	    compress: boolean;
+	    keyfile: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Options(source);
@@ -60,6 +66,10 @@ export namespace main {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.shred = source["shred"];
 	        this.outDir = source["outDir"];
+	        this.combine = source["combine"];
+	        this.name = source["name"];
+	        this.compress = source["compress"];
+	        this.keyfile = source["keyfile"];
 	    }
 	}
 
