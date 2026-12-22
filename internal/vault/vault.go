@@ -29,19 +29,31 @@ type Progress struct {
 
 // LockOptions controls one lock job. Empty OutDir means "next to the source".
 type LockOptions struct {
-	Shred  bool
-	OutDir string
+	Shred       bool
+	OutDir      string
+	Compress    bool
+	Name        string // bundle name, used by LockBundle
+	KeyfileHash []byte
 }
 
-// UnlockOptions controls one unlock job.
+// UnlockOptions controls unlock, check and salvage jobs.
 type UnlockOptions struct {
-	OutDir string
+	OutDir      string
+	KeyfileHash []byte
 }
 
 // LockResult reports the container and anything that could not be read.
 type LockResult struct {
 	Container string
 	Skipped   []string
+}
+
+// SalvageResult reports what could be recovered from a damaged container.
+type SalvageResult struct {
+	Output    string
+	Recovered int64
+	Complete  bool
+	Reason    string
 }
 
 func Inspect(path string) (Item, error) {
