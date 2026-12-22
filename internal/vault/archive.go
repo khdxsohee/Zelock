@@ -10,16 +10,15 @@ import (
 	"path/filepath"
 )
 
-// tarDir streams a folder into the encrypt writer. No temp archive, no plaintext
-// on disk. Symlinks and special files are skipped.
+// tarTree streams one folder. prefix is empty for a plain folder container, or
+// the item's base name when it goes into a bundle.
 //
 // A file is opened before its TAR header is written, so an unreadable file can be
 // skipped cleanly. Once bytes are on the wire a read failure aborts the job,
 // because a half-written entry would desync the whole stream.
-func tarDir(ctx context.Context, root string, w io.Writer, total int64, done *int64,
-	emit func(Progress), skipped *[]string) error {
+func tarTree(ctx context.Context, tw *tar.Writer, root, prefix string, total int64,
+	done *int64, emit func(Progress), skipped *[]string) error {
 
-	tw := tar.NewWriter(w)
 	note := func(name string) {
 		*skipped = append(*skipped, name)
 		if emit != nil {
@@ -27,7 +26,7 @@ func tarDir(ctx context.Context, root string, w io.Writer, total int64, done *in
 		}
 	}
 
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
+	return filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -35,10 +34,16 @@ func tarDir(ctx context.Context, root string, w io.Writer, total int64, done *in
 		if err != nil {
 			return err
 		}
-		if rel == "." {
+		name := filepath.ToSlash(rel)
+		if prefix != "" {
+			if rel == "." {
+				name = prefix + "/"
+			} else {
+				name = prefix + "/" + name
+			}
+		} else if rel == "." {
 			return nil
 		}
-		name := filepath.ToSlash(rel)
 
 		if walkErr != nil {
 			note(name)
@@ -52,90 +57,101 @@ func tarDir(ctx context.Context, root string, w io.Writer, total int64, done *in
 			note(name)
 			return nil
 		}
-
 		if d.IsDir() {
 			return tw.WriteHeader(&tar.Header{
-				Name: name + "/", Mode: 0755, Typeflag: tar.TypeDir,
+				Name: name, Mode: 0755, Typeflag: tar.TypeDir,
 				ModTime: info.ModTime(), Format: tar.FormatPAX,
 			})
 		}
 		if !info.Mode().IsRegular() {
 			return nil
 		}
-
-		f, err := os.Open(path)
+		n, err := tarFile(ctx, tw, path, name, info, total, done, emit)
 		if err != nil {
-			note(name)
-			return nil
-		}
-		hdr := &tar.Header{
-			Name: name, Mode: int64(info.Mode().Perm()), Size: info.Size(),
-			Typeflag: tar.TypeReg, ModTime: info.ModTime(), Format: tar.FormatPAX,
-		}
-		if err := tw.WriteHeader(hdr); err != nil {
-			f.Close()
 			return err
 		}
-		pr := &progressReader{ctx: ctx, r: f, done: done, total: total,
-			file: name, phase: "encrypt", emit: emit}
-		n, err := io.Copy(tw, pr)
-		f.Close()
-		if err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			return fmt.Errorf("could not read %s: %w", name, err)
-		}
-		if n != info.Size() {
-			return fmt.Errorf("%s changed while reading, close the app using it and retry", name)
+		if n < 0 {
+			note(name)
 		}
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-	return tw.Close()
 }
 
-// untar restores a folder. Entry names are validated before anything is created,
-// so a crafted archive cannot write outside the destination.
-func untar(ctx context.Context, root string, r io.Reader) error {
+// tarFile writes one regular file. Returns -1 when the file could not be opened,
+// which the caller treats as a clean skip.
+func tarFile(ctx context.Context, tw *tar.Writer, path, name string, info fs.FileInfo,
+	total int64, done *int64, emit func(Progress)) (int64, error) {
+
+	f, err := os.Open(path)
+	if err != nil {
+		return -1, nil
+	}
+	defer f.Close()
+
+	hdr := &tar.Header{
+		Name: name, Mode: int64(info.Mode().Perm()), Size: info.Size(),
+		Typeflag: tar.TypeReg, ModTime: info.ModTime(), Format: tar.FormatPAX,
+	}
+	if err := tw.WriteHeader(hdr); err != nil {
+		return 0, err
+	}
+	pr := &progressReader{ctx: ctx, r: f, done: done, total: total,
+		file: name, phase: "encrypt", emit: emit}
+	n, err := io.Copy(tw, pr)
+	if err != nil {
+		if ctx.Err() != nil {
+			return n, ctx.Err()
+		}
+		return n, fmt.Errorf("could not read %s: %w", name, err)
+	}
+	if n != info.Size() {
+		return n, fmt.Errorf("%s changed while reading, close the app using it and retry", name)
+	}
+	return n, nil
+}
+
+// extract restores a TAR stream. Entry names are validated before anything is
+// created. On error the caller decides whether to keep what landed.
+func extract(ctx context.Context, root string, r io.Reader) (int64, error) {
 	if err := os.MkdirAll(root, 0700); err != nil {
-		return err
+		return 0, err
 	}
 	tr := tar.NewReader(r)
+	var written int64
 	for {
 		if err := ctx.Err(); err != nil {
-			return err
+			return written, err
 		}
 		hdr, err := tr.Next()
 		if err == io.EOF {
-			return nil
+			return written, nil
 		}
 		if err != nil {
-			return err
+			return written, err
 		}
 		target, err := safeJoin(root, hdr.Name)
 		if err != nil {
-			return err
+			return written, err
 		}
 		switch hdr.Typeflag {
 		case tar.TypeDir:
 			if err := os.MkdirAll(target, 0700); err != nil {
-				return err
+				return written, err
 			}
 		case tar.TypeReg:
 			if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
-				return err
+				return written, err
 			}
 			out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 			if err != nil {
-				return err
+				return written, err
 			}
-			_, err = io.Copy(out, ctxReader{ctx: ctx, r: tr})
+			n, err := io.Copy(out, ctxReader{ctx: ctx, r: tr})
 			out.Close()
+			written += n
 			if err != nil {
-				return err
+				os.Remove(target) // do not keep a half-written entry
+				return written, err
 			}
 			if !hdr.ModTime.IsZero() {
 				os.Chtimes(target, hdr.ModTime, hdr.ModTime)
@@ -144,4 +160,9 @@ func untar(ctx context.Context, root string, r io.Reader) error {
 			// links, devices and other special entries are not restored
 		}
 	}
+}
+
+func untar(ctx context.Context, root string, r io.Reader) error {
+	_, err := extract(ctx, root, r)
+	return err
 }
