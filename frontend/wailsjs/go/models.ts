@@ -50,6 +50,20 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class OpenRequest {
+	    mode: string;
+	    paths: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new OpenRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mode = source["mode"];
+	        this.paths = source["paths"];
+	    }
+	}
 	export class Options {
 	    shred: boolean;
 	    outDir: string;

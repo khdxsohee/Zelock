@@ -18,8 +18,20 @@ export function Inspect(arg1) {
   return window['go']['main']['App']['Inspect'](arg1);
 }
 
+export function InstallMenu() {
+  return window['go']['main']['App']['InstallMenu']();
+}
+
 export function Lock(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['Lock'](arg1, arg2, arg3, arg4);
+}
+
+export function MenuInstalled() {
+  return window['go']['main']['App']['MenuInstalled']();
+}
+
+export function Pending() {
+  return window['go']['main']['App']['Pending']();
 }
 
 export function PickFiles(arg1) {
@@ -32,6 +44,10 @@ export function PickFolder() {
 
 export function PickKeyfile() {
   return window['go']['main']['App']['PickKeyfile']();
+}
+
+export function RemoveMenu() {
+  return window['go']['main']['App']['RemoveMenu']();
 }
 
 export function Reveal(arg1) {

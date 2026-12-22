@@ -12,13 +12,21 @@ export function CheckPassword(arg1:string):Promise<strength.Result>;
 
 export function Inspect(arg1:Array<string>):Promise<Array<vault.Item>>;
 
+export function InstallMenu():Promise<void>;
+
 export function Lock(arg1:Array<string>,arg2:string,arg3:string,arg4:main.Options):Promise<main.JobResult>;
+
+export function MenuInstalled():Promise<boolean>;
+
+export function Pending():Promise<main.OpenRequest>;
 
 export function PickFiles(arg1:string):Promise<Array<string>>;
 
 export function PickFolder():Promise<string>;
 
 export function PickKeyfile():Promise<string>;
+
+export function RemoveMenu():Promise<void>;
 
 export function Reveal(arg1:string):Promise<void>;
 
