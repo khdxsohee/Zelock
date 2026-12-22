@@ -9,9 +9,10 @@ import (
 // Container layout:
 //
 //	0   4   magic "ZELK"
-//	4   1   version
-//	5   1   kind (0 = file, 1 = folder)
-//	6   2   reserved
+//	4   1   version (1 = plain, 2 = uses keyfile / compression / bundle)
+//	5   1   kind (0 file, 1 folder, 2 bundle)
+//	6   1   flags (bit 0: keyfile required)
+//	7   1   codec (0 none, 1 gzip)
 //	8   16  argon2id salt
 //	24  8   nonce prefix
 //	32  4   chunk size (LE)
@@ -21,8 +22,7 @@ import (
 //	45  3   reserved
 //	48  ..  frames: [final flag 1][cipher len 4 LE][ciphertext+tag]
 //
-// The whole header is used as additional authenticated data on every frame,
-// so changing any header byte breaks decryption.
+// The whole header is authenticated on every frame.
 const (
 	HeaderLen = 48
 	SaltLen   = 16
@@ -30,13 +30,22 @@ const (
 	KeyLen    = 32
 	TagLen    = 16
 	ChunkSize = 1 << 20
-	Version   = 1
+	Version1  = 1
+	Version2  = 2
 )
 
 const (
-	KindFile byte = 0
-	KindDir  byte = 1
+	KindFile   byte = 0
+	KindDir    byte = 1
+	KindBundle byte = 2
 )
+
+const (
+	CodecNone byte = 0
+	CodecGzip byte = 1
+)
+
+const FlagKeyfile byte = 1 << 0
 
 var (
 	ErrNotZelock = errors.New("not a Zelock container")
@@ -46,7 +55,10 @@ var (
 )
 
 type Header struct {
+	Version uint8 // set on read; Bytes() decides what to write
 	Kind    byte
+	Flags   byte
+	Codec   byte
 	Salt    [SaltLen]byte
 	Prefix  [PrefixLen]byte
 	Chunk   uint32
@@ -55,11 +67,24 @@ type Header struct {
 	Threads uint8
 }
 
+func (h Header) UsesKeyfile() bool { return h.Flags&FlagKeyfile != 0 }
+
+// needsV2 keeps plain containers readable by older builds.
+func (h Header) needsV2() bool {
+	return h.Kind == KindBundle || h.Codec != CodecNone || h.Flags != 0
+}
+
 func (h Header) Bytes() []byte {
 	b := make([]byte, HeaderLen)
 	copy(b[0:4], "ZELK")
-	b[4] = Version
+	if h.needsV2() {
+		b[4] = Version2
+	} else {
+		b[4] = Version1
+	}
 	b[5] = h.Kind
+	b[6] = h.Flags
+	b[7] = h.Codec
 	copy(b[8:24], h.Salt[:])
 	copy(b[24:32], h.Prefix[:])
 	binary.LittleEndian.PutUint32(b[32:36], h.Chunk)
@@ -76,11 +101,15 @@ func ParseHeader(b []byte) (Header, error) {
 	if len(b) != HeaderLen || string(b[0:4]) != "ZELK" {
 		return h, ErrNotZelock
 	}
-	if b[4] != Version {
+	h.Version = b[4]
+	if h.Version != Version1 && h.Version != Version2 {
 		return h, errors.New("unsupported container version")
 	}
-	h.Kind = b[5]
-	if h.Kind != KindFile && h.Kind != KindDir {
+	h.Kind, h.Flags, h.Codec = b[5], b[6], b[7]
+	if h.Kind > KindBundle || h.Codec > CodecGzip || h.Flags&^FlagKeyfile != 0 {
+		return h, ErrCorrupt
+	}
+	if h.Version == Version1 && h.needsV2() {
 		return h, ErrCorrupt
 	}
 	copy(h.Salt[:], b[8:24])
