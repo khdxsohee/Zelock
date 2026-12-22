@@ -3,17 +3,18 @@ const api = () => window.go.main.App;
 
 const state = {
   mode: "lock", items: [], busy: false,
-  outDir: "", lastOut: "", caps: false, strength: null
+  outDir: "", keyfile: "", lastOut: "", caps: false, strength: null
 };
 
 const PHASE = {
   scan: "Scanning", encrypt: "Encrypting", verify: "Verifying",
   shred: "Shredding", decrypt: "Decrypting", locked: "Locked",
-  unlocked: "Unlocked", checked: "Checked", skip: "Skipped", warn: "Warning"
+  unlocked: "Unlocked", checked: "Checked", salvaged: "Salvaged",
+  skip: "Skipped", warn: "Warning"
 };
 
-const LABEL = { lock: "Lock", unlock: "Unlock", check: "Check" };
-const VERB = { lock: "Locked", unlock: "Unlocked", check: "Checked" };
+const LABEL = { lock: "Lock", unlock: "Unlock", check: "Check", salvage: "Salvage" };
+const VERB = { lock: "Locked", unlock: "Unlocked", check: "Checked", salvage: "Salvaged" };
 
 function fmtSize(n) {
   if (n < 1024) return n + " B";
@@ -27,6 +28,7 @@ function setStatus(text, kind) {
   const s = el("status");
   s.textContent = text;
   s.className = kind || "";
+  s.title = text;
 }
 
 function paintHint() {
@@ -75,13 +77,23 @@ function render() {
   el("total").textContent = state.items.length
     ? state.items.length + (state.items.length === 1 ? " item · " : " items · ") + fmtSize(sum)
     : "";
+
+  const canCombine = state.items.length > 1;
+  el("combine").disabled = state.busy || !canCombine;
+  if (!canCombine) {
+    el("combine").checked = false;
+    el("bundleName").classList.add("hidden");
+  }
   updateRun();
 }
 
 function updateRun() {
   const pw = el("pw").value;
-  const ok = state.items.length > 0 && pw.length > 0 &&
-    (state.mode !== "lock" || (pw.length >= 8 && pw === el("pw2").value));
+  let ok = state.items.length > 0 && pw.length > 0;
+  if (state.mode === "lock") {
+    ok = ok && pw.length >= 8 && pw === el("pw2").value;
+    if (el("combine").checked) ok = ok && el("bundleName").value.trim().length > 0;
+  }
   el("run").disabled = state.busy || !ok;
 }
 
@@ -94,8 +106,10 @@ function setMode(mode) {
   el("tabLock").classList.toggle("active", isLock);
   el("tabUnlock").classList.toggle("active", mode === "unlock");
   el("tabCheck").classList.toggle("active", mode === "check");
+  el("tabSalvage").classList.toggle("active", mode === "salvage");
   el("confirmRow").classList.toggle("hidden", !isLock);
-  el("shredRow").classList.toggle("hidden", !isLock);
+  el("optRow").classList.toggle("hidden", !isLock);
+  el("combineRow").classList.toggle("hidden", !isLock);
   el("outRow").classList.toggle("hidden", mode === "check");
   el("pickFolder").classList.toggle("hidden", !isLock);
   el("sep").classList.toggle("hidden", !isLock);
@@ -113,10 +127,11 @@ function setBusy(on) {
   state.busy = on;
   el("cancel").classList.toggle("hidden", !on);
   if (on) el("show").classList.add("hidden");
-  ["pw", "pw2", "shred", "pickFiles", "pickFolder", "pickOut", "resetOut",
-   "tabLock", "tabUnlock", "tabCheck"].forEach(id => { el(id).disabled = on; });
+  ["pw", "pw2", "shred", "compress", "combine", "bundleName", "pickFiles", "pickFolder",
+   "pickOut", "resetOut", "pickKey", "clearKey",
+   "tabLock", "tabUnlock", "tabCheck", "tabSalvage"].forEach(id => { el(id).disabled = on; });
   el("drop").classList.remove("over");
-  updateRun();
+  render();
 }
 
 async function addPaths(paths) {
@@ -127,9 +142,7 @@ async function addPaths(paths) {
   try {
     const info = await api().Inspect(fresh);
     info.forEach(it => {
-      if (state.mode !== "lock") {
-        if (it.isDir || !it.path.toLowerCase().endsWith(".zelock")) return;
-      }
+      if (state.mode !== "lock" && (it.isDir || !it.path.toLowerCase().endsWith(".zelock"))) return;
       state.items.push(it);
     });
     render();
@@ -172,27 +185,40 @@ async function run() {
   setBusy(true);
   el("bar").style.width = "0";
   setStatus("Working");
-  const opts = { shred: el("shred").checked, outDir: state.outDir };
+  const opts = {
+    shred: el("shred").checked,
+    outDir: state.outDir,
+    combine: el("combine").checked,
+    name: el("bundleName").value.trim(),
+    compress: el("compress").checked,
+    keyfile: state.keyfile
+  };
   try {
     const paths = state.items.map(i => i.path);
+    const pw = el("pw").value;
     let res;
-    if (state.mode === "lock") res = await api().Lock(paths, el("pw").value, el("pw2").value, opts);
-    else if (state.mode === "unlock") res = await api().Unlock(paths, el("pw").value, opts);
-    else res = await api().Check(paths, el("pw").value);
+    if (state.mode === "lock") res = await api().Lock(paths, pw, el("pw2").value, opts);
+    else if (state.mode === "unlock") res = await api().Unlock(paths, pw, opts);
+    else if (state.mode === "check") res = await api().Check(paths, pw, opts);
+    else res = await api().Salvage(paths, pw, opts);
 
     const ok = res.ok || [];
     const failed = res.failed || [];
     const skipped = res.skipped || [];
+    const notes = res.notes || [];
     el("bar").style.width = "100%";
 
     state.lastOut = state.mode === "check" ? "" : (ok.length ? ok[ok.length - 1] : "");
     el("show").classList.toggle("hidden", !state.lastOut);
 
-    const noun = state.mode === "check" ? "container" : "item";
+    const noun = state.mode === "lock" ? "item" : "container";
     const count = ok.length + (ok.length === 1 ? " " + noun : " " + noun + "s");
 
     if (failed.length) {
       setStatus(ok.length + " done, " + failed.length + " failed: " + failed[0].error, "bad");
+    } else if (notes.length) {
+      setStatus(notes[0], "warn");
+      resetAfterJob();
     } else if (skipped.length) {
       setStatus(VERB[state.mode] + " " + count + " · " + skipped.length + " files skipped, originals kept", "warn");
       resetAfterJob();
@@ -214,6 +240,7 @@ function bind() {
   el("tabLock").onclick = () => setMode("lock");
   el("tabUnlock").onclick = () => setMode("unlock");
   el("tabCheck").onclick = () => setMode("check");
+  el("tabSalvage").onclick = () => setMode("salvage");
   el("run").onclick = run;
   el("cancel").onclick = () => api().Cancel();
   el("show").onclick = () => api().Reveal(state.lastOut).catch(e => setStatus(String(e), "bad"));
@@ -237,6 +264,25 @@ function bind() {
     el("outPath").title = "";
     el("resetOut").classList.add("hidden");
   };
+  el("pickKey").onclick = async () => {
+    const p = await api().PickKeyfile();
+    if (!p) return;
+    state.keyfile = p;
+    el("keyPath").textContent = p;
+    el("keyPath").title = p;
+    el("clearKey").classList.remove("hidden");
+  };
+  el("clearKey").onclick = () => {
+    state.keyfile = "";
+    el("keyPath").textContent = "None";
+    el("keyPath").title = "";
+    el("clearKey").classList.add("hidden");
+  };
+  el("combine").onchange = () => {
+    el("bundleName").classList.toggle("hidden", !el("combine").checked);
+    updateRun();
+  };
+  el("bundleName").addEventListener("input", updateRun);
 
   el("togglePw").onclick = () => {
     const shown = el("pw").type === "text";
@@ -281,7 +327,7 @@ function bind() {
   drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("over"); });
 
   setStatus("Ready");
-  updateRun();
+  render();
 }
 
 (function wait() {
