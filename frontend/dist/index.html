@@ -28,7 +28,13 @@
     </div>
 
     <ul id="list" class="list"></ul>
-    <div id="total" class="total"></div>
+    <div class="total">
+      <span id="total"></span>
+      <span class="status-actions">
+        <button id="retry" class="link small hidden">Retry failed</button>
+        <button id="clear" class="link small hidden">Clear</button>
+      </span>
+    </div>
 
     <div class="field">
       <input id="pw" type="password" placeholder="Password" autocomplete="off" spellcheck="false">
@@ -78,6 +84,10 @@
         <button id="show" class="link small hidden">Show</button>
         <button id="cancel" class="link small hidden">Cancel</button>
       </span>
+    </div>
+
+    <div class="foot">
+      <button id="menu" class="link small">Add to Explorer menu</button>
     </div>
   </div>
 
