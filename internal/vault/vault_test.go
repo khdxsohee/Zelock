@@ -253,7 +253,7 @@ func TestCheck(t *testing.T) {
 	if err := Check(context.Background(), res.Container, pass, nil, noop); err != nil {
 		t.Fatalf("valid container failed check: %v", err)
 	}
-	if err := Check(context.Background(), res.Container, "bad password", noop); err == nil {
+	if err := Check(context.Background(), res.Container, "bad password", nil, noop); err == nil {
 		t.Fatal("check accepted a wrong password")
 	}
 	after, _ := os.ReadFile(res.Container)
