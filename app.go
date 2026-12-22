@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"sync"
 
@@ -12,7 +14,7 @@ import (
 	"zelock/internal/vault"
 )
 
-const Version = "1.0.0"
+const Version = "1.1.0"
 
 type App struct {
 	ctx    context.Context
@@ -28,7 +30,8 @@ func (a *App) shutdown(ctx context.Context) { a.Cancel() }
 
 // Options carries the per-job settings from the UI.
 type Options struct {
-	Shred bool `json:"shred"`
+	Shred  bool   `json:"shred"`
+	OutDir string `json:"outDir"`
 }
 
 // Failed is one item that could not be processed.
@@ -37,10 +40,11 @@ type Failed struct {
 	Error string `json:"error"`
 }
 
-// JobResult is returned after a lock or unlock run.
+// JobResult is returned after a lock, unlock or check run.
 type JobResult struct {
-	OK     []string `json:"ok"`
-	Failed []Failed `json:"failed"`
+	OK      []string `json:"ok"`
+	Failed  []Failed `json:"failed"`
+	Skipped []string `json:"skipped"`
 }
 
 func (a *App) begin() (context.Context, error) {
@@ -63,8 +67,7 @@ func (a *App) end() {
 	a.mu.Unlock()
 }
 
-// Cancel stops the running job. Containers are only renamed into place after
-// they verify, so cancelling never leaves a half-written .zelock behind.
+// Cancel stops the running job.
 func (a *App) Cancel() {
 	a.mu.Lock()
 	if a.cancel != nil {
@@ -89,7 +92,7 @@ func (a *App) Inspect(paths []string) ([]vault.Item, error) {
 // CheckPassword returns a rough strength estimate. It never leaves the process.
 func (a *App) CheckPassword(pw string) strength.Result { return strength.Check(pw) }
 
-// Lock encrypts each path into its own .zelock container next to the source.
+// Lock encrypts each path into its own container.
 func (a *App) Lock(paths []string, password, confirm string, opts Options) (JobResult, error) {
 	res := JobResult{}
 	if len(paths) == 0 {
@@ -112,22 +115,21 @@ func (a *App) Lock(paths []string, password, confirm string, opts Options) (JobR
 		if ctx.Err() != nil {
 			break
 		}
-		emit := func(pr vault.Progress) {
-			pr.Index, pr.Total = i+1, len(paths)
-			runtime.EventsEmit(a.ctx, "job:progress", pr)
-		}
-		out, err := vault.Lock(ctx, p, password, opts.Shred, emit)
+		emit := a.emitter(i, len(paths))
+		r, err := vault.Lock(ctx, p, password,
+			vault.LockOptions{Shred: opts.Shred, OutDir: opts.OutDir}, emit)
 		if err != nil {
 			res.Failed = append(res.Failed, Failed{Path: filepath.Base(p), Error: err.Error()})
 			continue
 		}
-		res.OK = append(res.OK, out)
+		res.OK = append(res.OK, r.Container)
+		res.Skipped = append(res.Skipped, r.Skipped...)
 	}
 	return res, ctx.Err()
 }
 
-// Unlock restores each container next to itself.
-func (a *App) Unlock(paths []string, password string) (JobResult, error) {
+// Unlock restores each container.
+func (a *App) Unlock(paths []string, password string, opts Options) (JobResult, error) {
 	res := JobResult{}
 	if len(paths) == 0 {
 		return res, errors.New("nothing selected")
@@ -146,11 +148,8 @@ func (a *App) Unlock(paths []string, password string) (JobResult, error) {
 		if ctx.Err() != nil {
 			break
 		}
-		emit := func(pr vault.Progress) {
-			pr.Index, pr.Total = i+1, len(paths)
-			runtime.EventsEmit(a.ctx, "job:progress", pr)
-		}
-		out, err := vault.Unlock(ctx, p, password, emit)
+		emit := a.emitter(i, len(paths))
+		out, err := vault.Unlock(ctx, p, password, vault.UnlockOptions{OutDir: opts.OutDir}, emit)
 		if err != nil {
 			res.Failed = append(res.Failed, Failed{Path: filepath.Base(p), Error: err.Error()})
 			continue
@@ -160,10 +159,58 @@ func (a *App) Unlock(paths []string, password string) (JobResult, error) {
 	return res, ctx.Err()
 }
 
+// Check verifies containers without writing anything.
+func (a *App) Check(paths []string, password string) (JobResult, error) {
+	res := JobResult{}
+	if len(paths) == 0 {
+		return res, errors.New("nothing selected")
+	}
+	if password == "" {
+		return res, errors.New("password required")
+	}
+
+	ctx, err := a.begin()
+	if err != nil {
+		return res, err
+	}
+	defer a.end()
+
+	for i, p := range paths {
+		if ctx.Err() != nil {
+			break
+		}
+		emit := a.emitter(i, len(paths))
+		if err := vault.Check(ctx, p, password, emit); err != nil {
+			res.Failed = append(res.Failed, Failed{Path: filepath.Base(p), Error: err.Error()})
+			continue
+		}
+		res.OK = append(res.OK, p)
+	}
+	return res, ctx.Err()
+}
+
+func (a *App) emitter(index, total int) func(vault.Progress) {
+	return func(pr vault.Progress) {
+		pr.Index, pr.Total = index+1, total
+		runtime.EventsEmit(a.ctx, "job:progress", pr)
+	}
+}
+
+// Reveal selects a path in Explorer.
+func (a *App) Reveal(path string) error {
+	if path == "" {
+		return errors.New("nothing to show")
+	}
+	if _, err := os.Stat(path); err != nil {
+		return errors.New("that path no longer exists")
+	}
+	return exec.Command("explorer.exe", "/select,", path).Start()
+}
+
 // PickFiles opens the native file picker.
 func (a *App) PickFiles(mode string) ([]string, error) {
 	opts := runtime.OpenDialogOptions{Title: "Select files"}
-	if mode == "unlock" {
+	if mode != "lock" {
 		opts.Filters = []runtime.FileFilter{
 			{DisplayName: "Zelock container (*.zelock)", Pattern: "*.zelock"},
 		}
