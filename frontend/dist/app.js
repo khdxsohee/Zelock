@@ -47,6 +47,10 @@ function paintMatch() {
   el("pw2").className = !b ? "" : (a === b ? "match" : "mismatch");
 }
 
+function failedCount() {
+  return state.items.filter(i => i.state === "failed").length;
+}
+
 function render() {
   const list = el("list");
   list.textContent = "";
@@ -54,12 +58,16 @@ function render() {
   state.items.forEach((it, i) => {
     sum += it.size;
     const row = document.createElement("li");
-    row.className = "row";
+    row.className = "row " + (it.state || "queued");
+
+    const dot = document.createElement("span");
+    dot.className = "dot " + (it.state || "");
+    dot.title = it.msg || it.state || "queued";
 
     const name = document.createElement("span");
     name.className = "name";
     name.textContent = it.name;
-    name.title = it.path;
+    name.title = it.msg ? it.path + "\n" + it.msg : it.path;
 
     const size = document.createElement("span");
     size.className = "size";
@@ -71,12 +79,17 @@ function render() {
     x.title = "Remove";
     x.onclick = () => { if (!state.busy) { state.items.splice(i, 1); render(); } };
 
-    row.append(name, size, x);
+    row.append(dot, name, size, x);
     list.append(row);
   });
+
   el("total").textContent = state.items.length
     ? state.items.length + (state.items.length === 1 ? " item · " : " items · ") + fmtSize(sum)
     : "";
+  el("clear").classList.toggle("hidden", !state.items.length || state.busy);
+  const f = failedCount();
+  el("retry").classList.toggle("hidden", !f || state.busy);
+  el("retry").textContent = "Retry failed (" + f + ")";
 
   const canCombine = state.items.length > 1;
   el("combine").disabled = state.busy || !canCombine;
@@ -128,7 +141,7 @@ function setBusy(on) {
   el("cancel").classList.toggle("hidden", !on);
   if (on) el("show").classList.add("hidden");
   ["pw", "pw2", "shred", "compress", "combine", "bundleName", "pickFiles", "pickFolder",
-   "pickOut", "resetOut", "pickKey", "clearKey",
+   "pickOut", "resetOut", "pickKey", "clearKey", "menu",
    "tabLock", "tabUnlock", "tabCheck", "tabSalvage"].forEach(id => { el(id).disabled = on; });
   el("drop").classList.remove("over");
   render();
@@ -143,6 +156,8 @@ async function addPaths(paths) {
     const info = await api().Inspect(fresh);
     info.forEach(it => {
       if (state.mode !== "lock" && (it.isDir || !it.path.toLowerCase().endsWith(".zelock"))) return;
+      it.state = "queued";
+      it.msg = "";
       state.items.push(it);
     });
     render();
@@ -167,17 +182,15 @@ function refreshStrength() {
   }, 120);
 }
 
-function resetAfterJob() {
+function clearSecrets() {
   el("pw").value = "";
   el("pw2").value = "";
   el("meterFill").style.width = "0";
   el("meterFill").className = "";
   el("meterLabel").textContent = "";
   state.strength = null;
-  state.items = [];
   paintHint();
   paintMatch();
-  render();
 }
 
 async function run() {
@@ -185,6 +198,9 @@ async function run() {
   setBusy(true);
   el("bar").style.width = "0";
   setStatus("Working");
+  state.items.forEach(i => { i.state = "queued"; i.msg = ""; });
+  render();
+
   const opts = {
     shred: el("shred").checked,
     outDir: state.outDir,
@@ -207,6 +223,7 @@ async function run() {
     const skipped = res.skipped || [];
     const notes = res.notes || [];
     el("bar").style.width = "100%";
+    clearSecrets();
 
     state.lastOut = state.mode === "check" ? "" : (ok.length ? ok[ok.length - 1] : "");
     el("show").classList.toggle("hidden", !state.lastOut);
@@ -218,22 +235,47 @@ async function run() {
       setStatus(ok.length + " done, " + failed.length + " failed: " + failed[0].error, "bad");
     } else if (notes.length) {
       setStatus(notes[0], "warn");
-      resetAfterJob();
     } else if (skipped.length) {
       setStatus(VERB[state.mode] + " " + count + " · " + skipped.length + " files skipped, originals kept", "warn");
-      resetAfterJob();
     } else {
       setStatus(VERB[state.mode] + " " + count, "ok");
-      resetAfterJob();
     }
   } catch (e) {
     const msg = String(e);
     const cancelled = msg.includes("context canceled");
     el("bar").style.width = "0";
+    clearSecrets();
+    state.items.forEach(i => { if (i.state === "working" || i.state === "queued") { i.state = ""; i.msg = ""; } });
     setStatus(cancelled ? "Cancelled" : msg, cancelled ? "warn" : "bad");
   } finally {
     setBusy(false);
   }
+}
+
+function retryFailed() {
+  if (state.busy) return;
+  state.items = state.items.filter(i => i.state === "failed");
+  state.items.forEach(i => { i.state = "queued"; i.msg = ""; });
+  render();
+  setStatus("Retry needs the password again");
+  el("pw").focus();
+}
+
+async function drainPending() {
+  try {
+    const req = await api().Pending();
+    if (req.mode && req.mode !== state.mode) setMode(req.mode);
+    if (req.paths && req.paths.length) await addPaths(req.paths);
+    if (req.paths && req.paths.length) el("pw").focus();
+  } catch (e) {
+    setStatus(String(e), "bad");
+  }
+}
+
+async function refreshMenu() {
+  const on = await api().MenuInstalled();
+  el("menu").textContent = on ? "Remove from Explorer menu" : "Add to Explorer menu";
+  el("menu").dataset.on = on ? "1" : "";
 }
 
 function bind() {
@@ -243,7 +285,20 @@ function bind() {
   el("tabSalvage").onclick = () => setMode("salvage");
   el("run").onclick = run;
   el("cancel").onclick = () => api().Cancel();
+  el("retry").onclick = retryFailed;
+  el("clear").onclick = () => { if (!state.busy) { state.items = []; render(); setStatus("Ready"); } };
   el("show").onclick = () => api().Reveal(state.lastOut).catch(e => setStatus(String(e), "bad"));
+
+  el("menu").onclick = async () => {
+    try {
+      if (el("menu").dataset.on) await api().RemoveMenu();
+      else await api().InstallMenu();
+      await refreshMenu();
+      setStatus(el("menu").dataset.on ? "Explorer menu added" : "Explorer menu removed", "ok");
+    } catch (e) {
+      setStatus(String(e), "bad");
+    }
+  };
 
   el("pickFiles").onclick = async () => addPaths(await api().PickFiles(state.mode));
   el("pickFolder").onclick = async () => {
@@ -319,6 +374,14 @@ function bind() {
     setStatus((PHASE[p.phase] || p.phase) + " " + p.index + "/" + p.total + " · " + p.file);
   });
 
+  window.runtime.EventsOn("job:item", s => {
+    const apply = (it) => { it.state = s.state; it.msg = s.message || ""; };
+    if (s.index < 0) state.items.forEach(apply);
+    else if (state.items[s.index]) apply(state.items[s.index]);
+    render();
+  });
+
+  window.runtime.EventsOn("app:open", drainPending);
   window.runtime.OnFileDrop((x, y, paths) => addPaths(paths), true);
 
   const drop = el("drop");
@@ -328,6 +391,8 @@ function bind() {
 
   setStatus("Ready");
   render();
+  refreshMenu();
+  drainPending();
 }
 
 (function wait() {
