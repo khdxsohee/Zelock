@@ -11,9 +11,8 @@ import (
 	zc "zelock/internal/crypto"
 )
 
-// Unlock restores a container next to itself, using the name stored inside
-// the encrypted payload.
-func Unlock(ctx context.Context, src, password string, emit func(Progress)) (string, error) {
+// Unlock restores a container using the name stored inside the encrypted payload.
+func Unlock(ctx context.Context, src, password string, opts UnlockOptions, emit func(Progress)) (string, error) {
 	src, err := filepath.Abs(src)
 	if err != nil {
 		return "", err
@@ -25,6 +24,13 @@ func Unlock(ctx context.Context, src, password string, emit func(Progress)) (str
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil {
+		return "", err
+	}
+	outDir, err := resolveOut(src, opts.OutDir)
+	if err != nil {
+		return "", err
+	}
+	if err := ensureSpace(outDir, st.Size()); err != nil {
 		return "", err
 	}
 
@@ -63,7 +69,7 @@ func Unlock(ctx context.Context, src, password string, emit func(Progress)) (str
 	}
 
 	isDir := h.Kind == zc.KindDir
-	dest := uniquePath(filepath.Join(filepath.Dir(src), name), isDir)
+	dest := uniquePath(filepath.Join(outDir, name), isDir)
 
 	if isDir {
 		err = untar(ctx, dest, dr)
