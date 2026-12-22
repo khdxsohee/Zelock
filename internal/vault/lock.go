@@ -15,36 +15,49 @@ import (
 )
 
 // Lock writes src into a .zelock container, verifies it by decrypting the whole
-// thing, and only then removes the original.
-func Lock(ctx context.Context, src, password string, doShred bool, emit func(Progress)) (string, error) {
+// thing, and only then removes the original. If any file could not be read, the
+// originals are kept, because those files are not inside the container.
+func Lock(ctx context.Context, src, password string, opts LockOptions, emit func(Progress)) (LockResult, error) {
+	var res LockResult
+
 	src, err := filepath.Abs(src)
 	if err != nil {
-		return "", err
+		return res, err
 	}
 	if err := guard(src); err != nil {
-		return "", err
+		return res, err
 	}
 	info, err := os.Lstat(src)
 	if err != nil {
-		return "", err
+		return res, err
 	}
 	isDir := info.IsDir()
 	if !isDir && !info.Mode().IsRegular() {
-		return "", errors.New("only regular files and folders can be locked")
+		return res, errors.New("only regular files and folders can be locked")
+	}
+
+	outDir, err := resolveOut(src, opts.OutDir)
+	if err != nil {
+		return res, err
+	}
+	if isDir && isInside(src, outDir) {
+		return res, errors.New("output folder cannot be inside the folder being locked")
 	}
 
 	emit(Progress{Phase: "scan", File: filepath.Base(src)})
 	total, err := measure(src)
 	if err != nil {
-		return "", err
+		return res, err
+	}
+	if err := ensureSpace(outDir, total); err != nil {
+		return res, err
 	}
 
 	kind := zc.KindFile
 	if isDir {
 		kind = zc.KindDir
 	}
-
-	out := uniquePath(src+".zelock", false)
+	out := uniquePath(filepath.Join(outDir, filepath.Base(src)+".zelock"), false)
 	tmp := out + ".part"
 
 	h := zc.Header{
@@ -58,41 +71,45 @@ func Lock(ctx context.Context, src, password string, doShred bool, emit func(Pro
 	key := zc.DeriveKey([]byte(password), h.Salt[:], zc.DefaultParams)
 	defer zc.Wipe(key)
 
-	if err := writeContainer(ctx, tmp, hb, h, key, src, isDir, total, emit); err != nil {
+	if err := writeContainer(ctx, tmp, hb, h, key, src, isDir, total, emit, &res.Skipped); err != nil {
 		os.Remove(tmp)
-		return "", err
+		return res, err
 	}
 	if err := verify(ctx, tmp, key, emit); err != nil {
 		os.Remove(tmp)
-		return "", err
+		return res, err
 	}
 	if err := os.Rename(tmp, out); err != nil {
 		os.Remove(tmp)
-		return "", err
+		return res, err
 	}
+	res.Container = out
 
-	// The container is complete and verified at this point, so removing the
-	// original is safe even if the user cancels halfway through the shred.
-	var delErr error
-	if doShred {
+	switch {
+	case len(res.Skipped) > 0:
+		emit(Progress{Phase: "warn",
+			File: fmt.Sprintf("%d files could not be read, originals kept", len(res.Skipped))})
+	case opts.Shred:
 		var wiped int64
-		delErr = shred.Path(ctx, src, func(n int64) {
+		err = shred.Path(ctx, src, func(n int64) {
 			wiped += n
 			emit(Progress{Phase: "shred", File: filepath.Base(src), Percent: pct(wiped, total)})
 		})
-	} else {
-		delErr = os.RemoveAll(src)
-	}
-	if delErr != nil {
-		emit(Progress{Phase: "warn", File: "locked, but the original could not be deleted"})
+		if err != nil {
+			emit(Progress{Phase: "warn", File: "locked, but the original could not be deleted"})
+		}
+	default:
+		if err := os.RemoveAll(src); err != nil {
+			emit(Progress{Phase: "warn", File: "locked, but the original could not be deleted"})
+		}
 	}
 
 	emit(Progress{Phase: "locked", File: filepath.Base(out), Percent: 100})
-	return out, nil
+	return res, nil
 }
 
 func writeContainer(ctx context.Context, tmp string, hb []byte, h zc.Header, key []byte,
-	src string, isDir bool, total int64, emit func(Progress)) error {
+	src string, isDir bool, total int64, emit func(Progress), skipped *[]string) error {
 
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
 	if err != nil {
@@ -125,7 +142,7 @@ func writeContainer(ctx context.Context, tmp string, hb []byte, h zc.Header, key
 
 	var done int64
 	if isDir {
-		err = tarDir(ctx, src, ew, total, &done, emit)
+		err = tarDir(ctx, src, ew, total, &done, emit, skipped)
 	} else {
 		var sf *os.File
 		if sf, err = os.Open(src); err == nil {

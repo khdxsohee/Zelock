@@ -3,33 +3,54 @@ package vault
 import (
 	"archive/tar"
 	"context"
-	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 )
 
-// tarDir streams a folder into the encrypt writer. No temp archive, no
-// plaintext ever hits the disk. Symlinks and special files are skipped.
-func tarDir(ctx context.Context, root string, w io.Writer, total int64, done *int64, emit func(Progress)) error {
-	tw := tar.NewWriter(w)
+// tarDir streams a folder into the encrypt writer. No temp archive, no plaintext
+// on disk. Symlinks and special files are skipped.
+//
+// A file is opened before its TAR header is written, so an unreadable file can be
+// skipped cleanly. Once bytes are on the wire a read failure aborts the job,
+// because a half-written entry would desync the whole stream.
+func tarDir(ctx context.Context, root string, w io.Writer, total int64, done *int64,
+	emit func(Progress), skipped *[]string) error {
 
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
+	tw := tar.NewWriter(w)
+	note := func(name string) {
+		*skipped = append(*skipped, name)
+		if emit != nil {
+			emit(Progress{Phase: "skip", File: name})
 		}
-		if ctx.Err() != nil {
-			return ctx.Err()
+	}
+
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		rel, err := filepath.Rel(root, path)
-		if err != nil || rel == "." {
-			return err
-		}
-		name := filepath.ToSlash(rel)
-		info, err := d.Info()
 		if err != nil {
 			return err
+		}
+		if rel == "." {
+			return nil
+		}
+		name := filepath.ToSlash(rel)
+
+		if walkErr != nil {
+			note(name)
+			if d != nil && d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			note(name)
+			return nil
 		}
 
 		if d.IsDir() {
@@ -41,15 +62,18 @@ func tarDir(ctx context.Context, root string, w io.Writer, total int64, done *in
 		if !info.Mode().IsRegular() {
 			return nil
 		}
+
+		f, err := os.Open(path)
+		if err != nil {
+			note(name)
+			return nil
+		}
 		hdr := &tar.Header{
 			Name: name, Mode: int64(info.Mode().Perm()), Size: info.Size(),
 			Typeflag: tar.TypeReg, ModTime: info.ModTime(), Format: tar.FormatPAX,
 		}
 		if err := tw.WriteHeader(hdr); err != nil {
-			return err
-		}
-		f, err := os.Open(path)
-		if err != nil {
+			f.Close()
 			return err
 		}
 		pr := &progressReader{ctx: ctx, r: f, done: done, total: total,
@@ -57,10 +81,13 @@ func tarDir(ctx context.Context, root string, w io.Writer, total int64, done *in
 		n, err := io.Copy(tw, pr)
 		f.Close()
 		if err != nil {
-			return err
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return fmt.Errorf("could not read %s: %w", name, err)
 		}
 		if n != info.Size() {
-			return errors.New("file changed while reading: " + name)
+			return fmt.Errorf("%s changed while reading, close the app using it and retry", name)
 		}
 		return nil
 	})
@@ -70,8 +97,8 @@ func tarDir(ctx context.Context, root string, w io.Writer, total int64, done *in
 	return tw.Close()
 }
 
-// untar restores a folder. Entry names are validated before anything is
-// created, so a crafted archive cannot write outside the destination.
+// untar restores a folder. Entry names are validated before anything is created,
+// so a crafted archive cannot write outside the destination.
 func untar(ctx context.Context, root string, r io.Reader) error {
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return err
