@@ -16,13 +16,13 @@ func main() {
 	app := NewApp()
 
 	err := wails.Run(&options.App{
-		Title:            "Zelock 1.0.0",
+		Title:            "Zelock 1.1.0",
 		Width:            460,
-		Height:           580,
+		Height:           620,
 		MinWidth:         460,
-		MinHeight:        580,
+		MinHeight:        620,
 		MaxWidth:         460,
-		MaxHeight:        580,
+		MaxHeight:        620,
 		DisableResize:    true,
 		BackgroundColour: &options.RGBA{R: 16, G: 18, B: 21, A: 255},
 		AssetServer:      &assetserver.Options{Assets: assets},
