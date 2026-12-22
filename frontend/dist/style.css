@@ -115,3 +115,15 @@ input.mismatch { border-color: var(--bad); }
 ::-webkit-scrollbar { width: 6px; }
 ::-webkit-scrollbar-thumb { background: #2c3238; border-radius: 3px; }
 ::-webkit-scrollbar-track { background: transparent; }
+
+.optrow { display: flex; align-items: center; gap: 16px; }
+.optrow .check { white-space: nowrap; }
+
+input.mini {
+  flex: 1; height: 26px; padding: 0 8px; font-size: 12px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 5px;
+  color: var(--text); outline: none; min-width: 60px;
+}
+input.mini:focus { border-color: var(--accent); }
+
+#keyRow .out-label, #outRow .out-label { min-width: 44px; }
