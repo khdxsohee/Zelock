@@ -2,6 +2,7 @@ package vault
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -24,6 +25,23 @@ type Progress struct {
 	Percent float64 `json:"percent"`
 	Index   int     `json:"index"`
 	Total   int     `json:"total"`
+}
+
+// LockOptions controls one lock job. Empty OutDir means "next to the source".
+type LockOptions struct {
+	Shred  bool
+	OutDir string
+}
+
+// UnlockOptions controls one unlock job.
+type UnlockOptions struct {
+	OutDir string
+}
+
+// LockResult reports the container and anything that could not be read.
+type LockResult struct {
+	Container string
+	Skipped   []string
 }
 
 func Inspect(path string) (Item, error) {
@@ -65,6 +83,23 @@ func pct(done, total int64) float64 {
 		p = 0
 	}
 	return p
+}
+
+func humanBytes(n int64) string {
+	if n < 1024 {
+		return fmt.Sprintf("%d B", n)
+	}
+	v := float64(n)
+	units := []string{"KB", "MB", "GB", "TB", "PB"}
+	i := -1
+	for v >= 1024 && i < len(units)-1 {
+		v /= 1024
+		i++
+	}
+	if v < 10 {
+		return fmt.Sprintf("%.1f %s", v, units[i])
+	}
+	return fmt.Sprintf("%.0f %s", v, units[i])
 }
 
 // progressReader counts bytes and reports at most ~12 updates per second.
